@@ -302,3 +302,10 @@ test2('built in: all-new or all-strong lineups are not blocked by the guard', ()
   assert2.equal(gd2(mk([], ['A', 'B', 'C', 'D', 'E', 'F']), { seed: 1 }).matches.length, 12);
   assert2.equal(gd2(mk(['A', 'B', 'C', 'D', 'E', 'F'], []), { seed: 1 }).matches.length, 12);
 });
+
+import { checkedMessage } from './draw.mjs';
+test2('check line reads naturally with zero, one and several extra rules', () => {
+  assert2.equal(checkedMessage(0), '✓ Checked: every count is exact and the built-in rules are met.');
+  assert2.match(checkedMessage(1), /1 extra rule hold/);
+  assert2.match(checkedMessage(3), /3 extra rules hold/);
+});

@@ -494,3 +494,10 @@ export function describeRule(r, players) {
 }
 
 
+
+// Line shown under a finished draw. Reads naturally with no extra rules.
+export function checkedMessage(nExtra) {
+  return nExtra > 0
+    ? `✓ Checked: ${nExtra} extra rule${nExtra === 1 ? '' : 's'} hold, every count is exact and the built-in rules are met.`
+    : '✓ Checked: every count is exact and the built-in rules are met.';
+}

@@ -2,7 +2,7 @@
 // (Bangalore Pickleball Community) stated requirements. Run: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateDraw, validateDraw, DrawError, formatForWhatsApp } from './draw.mjs';
+import { generateDraw, validateDraw, DrawError, formatForWhatsApp, parseRules, describeRule } from './draw.mjs';
 
 // Anne's example lineup: John, Mark, Paul, Ravi strong; Harsh, Rashmi new.
 const ANNE_6 = [
@@ -180,4 +180,59 @@ test('same seed reproduces the same draw', () => {
   const a = generateDraw(ANNE_6, { matches: 12, rules: ANNE_RULES, seed: 99 });
   const b = generateDraw(ANNE_6, { matches: 12, rules: ANNE_RULES, seed: 99 });
   assert.deepEqual(a.matches, b.matches);
+});
+
+
+test('plain-language rules: Anne\'s three example rules are read exactly', () => {
+  const { rules, errors } = parseRules(
+    'Harsh and Rashmi never pair up\nJohn and Mark only pair against Paul and Ravi\nEvery player gets a break after 2 matches',
+    ANNE_6
+  );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(rules, ANNE_RULES);
+});
+
+test('plain-language rules: unknown names and unreadable lines are reported, never skipped', () => {
+  const { rules, errors } = parseRules('Foo and Mark never pair up\nmake it fun', ANNE_6);
+  assert.equal(rules.length, 0);
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /Foo/);
+});
+
+test('plain-language rules: wording variants and short names', () => {
+  const r = (t) => parseRules(t, ANNE_6).rules[0];
+  assert.deepEqual(r('harsh & rashmi should never partner'), { type: 'never-pair', a: 4, b: 5 });
+  assert.deepEqual(r('John and Mark can only pair against Paul and Ravi.'), { type: 'only-pair-against', a: 0, b: 1, c: 2, d: 3 });
+  assert.deepEqual(r('no more than 2 matches in a row'), { type: 'max-consecutive', n: 2 });
+  assert.deepEqual(r('Harsh and Paul never play against each other'), { type: 'never-oppose', a: 4, b: 2 });
+});
+
+test('never-oppose is enforced in every match', () => {
+  const rules = [{ type: 'never-oppose', a: 4, b: 2 }, ...ANNE_RULES];
+  for (let seed = 0; seed < 30; seed++) {
+    const d = generateDraw(ANNE_6, { rules, seed });
+    assert.deepEqual(validateDraw(d, rules), []);
+    for (const m of d.matches) {
+      const A = new Set(m.teamA), B = new Set(m.teamB);
+      assert.ok(!((A.has(4) && B.has(2)) || (A.has(2) && B.has(4))));
+    }
+  }
+});
+
+test('a player barred from pairing with everyone is refused by name, instantly', () => {
+  const rules = [1, 2, 3, 4, 5].map((b) => ({ type: 'never-pair', a: 0, b }));
+  const t = Date.now();
+  assert.throws(() => generateDraw(ANNE_6, { rules }), /John.*can never play/);
+  assert.ok(Date.now() - t < 200);
+});
+
+test('duplicate names are refused', () => {
+  const dup = [...ANNE_6.slice(0, 5), { name: 'john', level: 3 }];
+  assert.throws(() => generateDraw(dup, {}), /same name/);
+});
+
+test('draws come back fast (under 2 seconds) for Anne\'s session', () => {
+  const t = Date.now();
+  generateDraw(ANNE_6, { rules: ANNE_RULES, seed: 5 });
+  assert.ok(Date.now() - t < 2000);
 });

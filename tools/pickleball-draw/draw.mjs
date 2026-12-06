@@ -101,12 +101,15 @@ function splitViolatesRules(four, split, norm) {
 }
 
 // ---- play-count targets -------------------------------------------------
-export function playTargets(nPlayers, nMatches, rng) {
+export function playTargets(nPlayers, nMatches, rng, levels) {
   const total = 4 * nMatches;
   const base = Math.floor(total / nPlayers);
   let rem = total - base * nPlayers;
   const targets = new Array(nPlayers).fill(base);
-  for (const i of shuffle([...Array(nPlayers).keys()], rng)) {
+  let order = shuffle([...Array(nPlayers).keys()], rng);
+  // when counts cannot be equal, the extra matches go to the newest players first
+  if (levels) order = order.sort((a, b) => levels[a] - levels[b]);
+  for (const i of order) {
     if (rem <= 0) break;
     targets[i] += 1;
     rem -= 1;
@@ -117,10 +120,10 @@ export function playTargets(nPlayers, nMatches, rng) {
 // ---- schedule search ----------------------------------------------------
 // Randomised backtracking over rounds. Each round: choose who sits (fixed sit
 // counts, forced breaks), then choose the fairest legal team split.
-function search(players, nMatches, rules, norm, rng, nodeBudget) {
+function search(players, nMatches, rules, norm, rng, nodeBudget, ssPairs) {
   const n = players.length;
   const sitPerRound = n - 4;
-  const targets = playTargets(n, nMatches, rng);
+  const targets = playTargets(n, nMatches, rng, players.map((p) => p.level));
   const sitsLeft = targets.map((t) => nMatches - t);
   const runLen = new Array(n).fill(0);
   const maxRun = sitPerRound > 0 ? norm.maxConsecutive : null;
@@ -138,6 +141,11 @@ function search(players, nMatches, rules, norm, rng, nodeBudget) {
     const strA = players[A[0]].level + players[A[1]].level;
     const strB = players[B[0]].level + players[B[1]].level;
     let s = -Math.abs(strA - strB) * 2; // team balance first
+    // fundamental rule: two strong players do not partner (heavy penalty when it cannot be avoided)
+    if (ssPairs) {
+      if (ssPairs.has(pairKey(A[0], A[1]))) s -= 80;
+      if (ssPairs.has(pairKey(B[0], B[1]))) s -= 80;
+    }
     // new players alongside strong partners
     for (const [p, q] of [[A[0], A[1]], [B[0], B[1]]]) {
       const lo = players[p].level <= players[q].level ? p : q;
@@ -288,28 +296,68 @@ export function generateDraw(players, options = {}) {
     }
   }
 
+  // ---- fundamental rule: strong players never partner together ----------
+  // Built in, on by default; the organiser does not have to type it. It is a hard
+  // rule whenever a draw with exact counts can honour it. When it cannot (for
+  // example 4 strong + 2 new players, where strong players must fill most seats)
+  // it is kept to the smallest number of strong pairings the session allows, and
+  // the draw says so plainly.
+  const fund = options.fundamental ?? {};
+  const strongLevel = fund.strongLevel ?? 6;
+  const strongOn = fund.strongNoPair !== false;
+  const strongIdx = players.map((p, i) => (p.level >= strongLevel ? i : -1)).filter((i) => i >= 0);
+  const ssPairs = new Set();
+  if (strongOn) for (const i of strongIdx) for (const j of strongIdx) if (i < j) ssPairs.add(pairKey(i, j));
+  const baseTotal = 4 * nMatches;
+  const baseCnt = Math.floor(baseTotal / n);
+  const extraSeats = baseTotal - baseCnt * n;
+  const newCount = n - strongIdx.length;
+  const strongPlaysMin = strongIdx.length * baseCnt + Math.max(0, extraSeats - newCount);
+  // each match seats at most 2 strong players without a strong pair
+  const lowerBound = strongOn ? Math.max(0, strongPlaysMin - 2 * nMatches) : 0;
+
+  const budgetMs = options.timeMs ?? 1200;
   const restarts = options.restarts ?? 250;
   const baseSeed = options.seed ?? Math.floor(Math.random() * 2 ** 31);
-  const timeMs = options.timeMs ?? 1200;
-  const started = Date.now();
-  let best = null, lastGain = 0, failures = 0;
-  for (let attempt = 0; attempt < restarts; attempt++) {
-    const rng = mulberry32(baseSeed + attempt * 7919);
-    const got = search(players, nMatches, options.rules || [], norm, rng, 20000);
-    if (got) {
-      if (!best || got.softScore > best.softScore) { best = got; lastGain = attempt; }
-    } else failures++;
-    // Stop early: plenty of tries since the last improvement, or out of time.
-    if (best && attempt - lastGain >= 60) break;
-    if (Date.now() - started > timeMs) break;
-    // Nothing found after many tries: the rules almost surely cannot all hold.
-    if (!best && failures >= 25) break;
+  const countSS = (rounds) => rounds.reduce((c, { four, split }) => c + split.filter(([x, y]) => ssPairs.has(pairKey(four[x], four[y]))).length, 0);
+
+  function runSearch(normUse, softPairs, ms, failCap) {
+    const started = Date.now();
+    let best = null, lastGain = 0, failures = 0;
+    for (let attempt = 0; attempt < restarts; attempt++) {
+      const rng = mulberry32(baseSeed + attempt * 7919);
+      const got = search(players, nMatches, options.rules || [], normUse, rng, 20000, softPairs);
+      if (got) {
+        got.ss = countSS(got.rounds);
+        const better = !best || got.ss < best.ss || (got.ss === best.ss && got.softScore > best.softScore);
+        if (better) { best = got; lastGain = attempt; }
+      } else failures++;
+      if (best && best.ss <= lowerBound && attempt - lastGain >= 60) break;
+      if (best && attempt - lastGain >= 120) break;
+      if (Date.now() - started > ms) break;
+      if (!best && failures >= failCap) break;
+    }
+    return best;
   }
+
+  let best = null, hard = false;
+  if (strongOn && ssPairs.size && lowerBound === 0) {
+    // try as a hard rule first
+    const normHard = { ...norm, neverPairs: new Set([...norm.neverPairs, ...ssPairs]) };
+    const clash = [...ssPairs].some((k) => norm.onlyPairAgainst.has(k));
+    if (!clash) {
+      best = runSearch(normHard, null, Math.min(150, budgetMs), 6);
+      if (best) hard = true;
+    }
+  }
+  if (!best) best = runSearch(norm, strongOn ? ssPairs : null, budgetMs, 25);
+  if (best && strongOn && best.ss === 0) hard = true;
   if (!best) {
     throw new DrawError(
       'No draw can satisfy all of these rules together. Try removing or softening one rule.'
     );
   }
+  const strongPairs = strongOn ? best.ss : 0;
 
   const matches = best.rounds.map(({ four, split }, idx) => {
     const [t1, t2] = split;
@@ -321,7 +369,10 @@ export function generateDraw(players, options = {}) {
   });
   const counts = new Array(n).fill(0);
   for (const m of matches) for (const i of [...m.teamA, ...m.teamB]) counts[i]++;
-  const result = { matches, counts, targets: best.targets, players };
+  const result = {
+    matches, counts, targets: best.targets, players,
+    fundamental: { strongNoPair: strongOn, strongCount: strongIdx.length, strongPairs, minimum: lowerBound, hard },
+  };
   // Last line of defence: never hand over a draw that fails its own check.
   const problems = validateDraw(result, options.rules || []);
   if (problems.length) throw new DrawError('Internal check failed, no draw shown: ' + problems[0]);
@@ -342,6 +393,14 @@ export function validateDraw(draw, rules) {
       problems.push(`${players[i].name} plays ${c} matches but should play ${targets[i]}.`);
     }
   });
+  if (draw.fundamental?.hard) {
+    const lv = draw.fundamental.strongLevel ?? 6;
+    matches.forEach((m, idx) => {
+      for (const t of [m.teamA, m.teamB]) {
+        if (players[t[0]].level >= lv && players[t[1]].level >= lv) problems.push(`Match ${idx + 1} pairs two strong players together.`);
+      }
+    });
+  }
   const minT = Math.min(...targets), maxT = Math.max(...targets);
   if (maxT - minT > 1) problems.push('Match counts are not balanced across players.');
 
@@ -458,3 +517,4 @@ export function describeRule(r, players) {
   if (r.type === 'max-consecutive') return `Break after ${r.n} match${r.n > 1 ? 'es' : ''} in a row`;
   return r.type;
 }
+

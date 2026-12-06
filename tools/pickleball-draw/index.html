@@ -178,7 +178,7 @@
 </div>
 
 <script type="module">
-import { generateDraw, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError } from './draw.mjs';
+import { generateDraw, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage } from './draw.mjs';
 
 const STRONG = 8, NEW = 3;
 const KEY = 'playforge-draw-maker-v3';
@@ -310,7 +310,7 @@ function renderOutput() {
   const ok = document.createElement('div');
   ok.className = problems.length === 0 ? 'ok' : 'err';
   ok.textContent = problems.length === 0
-    ? `✓ Checked: ${lastRules.length} rule${lastRules.length === 1 ? '' : 's'} hold, every count is exact and the built-in rules are met.`
+    ? checkedMessage(lastRules.length)
     : '⚠ ' + problems.join(' ');
   card.appendChild(ok);
   {

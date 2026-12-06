@@ -40,15 +40,20 @@ const foursomeKey = (four) => four.slice().sort((a, b) => a - b).join('.');
 // rules: array of
 //   { type: 'never-pair', a, b }
 //   { type: 'only-pair-against', a, b, c, d }  // a&b may partner ONLY vs c&d
+//   { type: 'never-oppose', a, b }             // a and b never face each other
 //   { type: 'max-consecutive', n }             // break after n straight matches
 export function normaliseRules(rules) {
   const neverPairs = new Set();
+  const neverOppose = new Set();
   const onlyPairAgainst = new Map(); // pairKey -> Set of allowed opponent pairKeys
   let maxConsecutive = null;
   for (const r of rules || []) {
     if (r.type === 'never-pair') {
       if (r.a === r.b) throw new DrawError('A never-pair rule needs two different players.');
       neverPairs.add(pairKey(r.a, r.b));
+    } else if (r.type === 'never-oppose') {
+      if (r.a === r.b) throw new DrawError('A never-oppose rule needs two different players.');
+      neverOppose.add(pairKey(r.a, r.b));
     } else if (r.type === 'only-pair-against') {
       const ids = [r.a, r.b, r.c, r.d];
       if (new Set(ids).size !== 4) {
@@ -68,7 +73,7 @@ export function normaliseRules(rules) {
       throw new DrawError('The same pair cannot both "never pair up" and "only pair against" someone.');
     }
   }
-  return { neverPairs, onlyPairAgainst, maxConsecutive };
+  return { neverPairs, neverOppose, onlyPairAgainst, maxConsecutive };
 }
 
 // The three ways to split 4 players (w,x,y,z) into two teams of two.
@@ -83,6 +88,11 @@ function splitViolatesRules(four, split, norm) {
   const p1 = pairKey(four[t1[0]], four[t1[1]]);
   const p2 = pairKey(four[t2[0]], four[t2[1]]);
   if (norm.neverPairs.has(p1) || norm.neverPairs.has(p2)) return true;
+  if (norm.neverOppose.size) {
+    for (const x of [four[t1[0]], four[t1[1]]]) {
+      for (const y of [four[t2[0]], four[t2[1]]]) if (norm.neverOppose.has(pairKey(x, y))) return true;
+    }
+  }
   const o1 = norm.onlyPairAgainst.get(p1);
   if (o1 && !o1.has(p2)) return true;
   const o2 = norm.onlyPairAgainst.get(p2);
@@ -243,6 +253,16 @@ export function generateDraw(players, options = {}) {
     }
   }
 
+  // Quick impossibility checks, named in plain words.
+  for (let i = 0; i < n; i++) {
+    const partners = [...Array(n).keys()].filter((j) => j !== i && !norm.neverPairs.has(pairKey(i, j)));
+    if (partners.length === 0) {
+      throw new DrawError(`${players[i].name} is barred from pairing with everyone else, so ${players[i].name} can never play. Remove one of those rules.`);
+    }
+  }
+  const names = new Set(players.map((p) => p.name.trim().toLowerCase()));
+  if (names.size !== n) throw new DrawError('Two players have the same name. Give each player a different name so the draw is unambiguous.');
+
   // Break-rule feasibility: a player who plays p matches with runs of at most k
   // needs at least ceil(p/k) - 1 sit-out rounds. If the session cannot provide
   // that many sit-outs, no draw exists; say so and name the tightest workable
@@ -270,11 +290,20 @@ export function generateDraw(players, options = {}) {
 
   const restarts = options.restarts ?? 250;
   const baseSeed = options.seed ?? Math.floor(Math.random() * 2 ** 31);
-  let best = null;
+  const timeMs = options.timeMs ?? 1200;
+  const started = Date.now();
+  let best = null, lastGain = 0, failures = 0;
   for (let attempt = 0; attempt < restarts; attempt++) {
     const rng = mulberry32(baseSeed + attempt * 7919);
     const got = search(players, nMatches, options.rules || [], norm, rng, 20000);
-    if (got && (!best || got.softScore > best.softScore)) best = got;
+    if (got) {
+      if (!best || got.softScore > best.softScore) { best = got; lastGain = attempt; }
+    } else failures++;
+    // Stop early: plenty of tries since the last improvement, or out of time.
+    if (best && attempt - lastGain >= 60) break;
+    if (Date.now() - started > timeMs) break;
+    // Nothing found after many tries: the rules almost surely cannot all hold.
+    if (!best && failures >= 25) break;
   }
   if (!best) {
     throw new DrawError(
@@ -292,7 +321,11 @@ export function generateDraw(players, options = {}) {
   });
   const counts = new Array(n).fill(0);
   for (const m of matches) for (const i of [...m.teamA, ...m.teamB]) counts[i]++;
-  return { matches, counts, targets: best.targets, players };
+  const result = { matches, counts, targets: best.targets, players };
+  // Last line of defence: never hand over a draw that fails its own check.
+  const problems = validateDraw(result, options.rules || []);
+  if (problems.length) throw new DrawError('Internal check failed, no draw shown: ' + problems[0]);
+  return result;
 }
 
 // ---- validation ---------------------------------------------------------
@@ -318,6 +351,9 @@ export function validateDraw(draw, rules) {
     const pA = pairKey(...m.teamA), pB = pairKey(...m.teamB);
     if (norm.neverPairs.has(pA) || norm.neverPairs.has(pB)) {
       problems.push(`Match ${idx + 1} pairs two players who may never pair up.`);
+    }
+    for (const x of m.teamA) for (const y of m.teamB) {
+      if (norm.neverOppose.has(pairKey(x, y))) problems.push(`Match ${idx + 1} has ${players[x].name} facing ${players[y].name}, who may never face each other.`);
     }
     const oA = norm.onlyPairAgainst.get(pA);
     if (oA && !oA.has(pB)) problems.push(`Match ${idx + 1} breaks an "only pair against" rule.`);
@@ -353,4 +389,72 @@ export function formatForWhatsApp(draw, title = 'Doubles Draw') {
   lines.push('');
   lines.push('Matches each: ' + players.map((p, i) => `${p.name} ${counts[i]}`).join(' · '));
   return lines.join('\n');
+}
+
+
+
+// ---- plain-language rules ------------------------------------------------
+// Turns lines such as
+//   Harsh and Rashmi never pair up
+//   John and Mark only pair against Paul and Ravi
+//   Harsh and Paul never play against each other
+//   every player gets a break after 2 matches
+// into rule objects. Returns { rules, errors } and never guesses: a line it
+// cannot read, or a name it does not know, is reported back.
+export function parseRules(text, players) {
+  const rules = [], errors = [];
+  const clean = (x) => x.trim().replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '');
+  const find = (raw) => {
+    const q = clean(raw).toLowerCase();
+    const exact = players.findIndex((p) => p.name.trim().toLowerCase() === q);
+    if (exact >= 0) return exact;
+    const pre = players.map((p, i) => [p, i]).filter(([p]) => p.name.trim().toLowerCase().startsWith(q) && q.length >= 2);
+    return pre.length === 1 ? pre[0][1] : -1;
+  };
+  const lines = String(text || '').split(/[\n;]+/).map(clean).filter(Boolean);
+  for (const line of lines) {
+    const l = line.replace(/\s+/g, ' ');
+    let m;
+    if ((m = l.match(/(?:break|rest|sit(?:s)? out)\b.*?\b(?:after|every)\s+(?:every\s+)?(\d+)/i)) ||
+        (m = l.match(/(?:no more than|at most|max(?:imum)?(?: of)?)\s+(\d+)\s+(?:matches|games)?\s*(?:in a row|straight|back to back)/i)) ||
+        (m = l.match(/(\d+)\s+(?:matches|games)\s+(?:in a row|straight)\s+(?:max|at most|then)/i))) {
+      const n = parseInt(m[1], 10);
+      if (!(n >= 1)) { errors.push(`Could not read the break rule: "${line}"`); continue; }
+      rules.push({ type: 'max-consecutive', n });
+      continue;
+    }
+    const NAME = '([^,]+?)';
+    const pairAgainst = l.match(new RegExp(`^${NAME} (?:and|&) ${NAME} (?:can |may |should )?(?:only )?(?:pair|partner|team|play)(?: up)?(?: together)?,? (?:only )?(?:against|vs\\.?|versus) ${NAME} (?:and|&) ${NAME}$`, 'i'));
+    const neverOpp = l.match(new RegExp(`^${NAME} (?:and|&) ${NAME} (?:should |must |can )?(?:never|not|don't|do not|cannot|can't)(?: ever)? (?:play|face|oppose|be|go)(?: against| opposite| on opposite teams| each other)+(?: each other)?$`, 'i'));
+    const neverPair = l.match(new RegExp(`^${NAME} (?:and|&) ${NAME} (?:should |must |can )?(?:never|not|don't|do not|cannot|can't)(?: ever)? (?:pair|partner|team|play)(?: up)?(?: together| with each other)?$`, 'i'));
+    const pick = (arr) => arr.map((raw) => ({ raw, i: find(raw) }));
+    const group = pairAgainst ? { type: 'only-pair-against', g: pick(pairAgainst.slice(1, 5)) }
+      : neverOpp ? { type: 'never-oppose', g: pick(neverOpp.slice(1, 3)) }
+      : neverPair ? { type: 'never-pair', g: pick(neverPair.slice(1, 3)) } : null;
+    if (!group) {
+      errors.push(`Could not read: "${line}". Try "A and B never pair up", "A and B only pair against C and D", "A and B never play against each other" or "break after 2 matches".`);
+      continue;
+    }
+    const bad = group.g.find((x) => x.i < 0);
+    if (bad) {
+      errors.push(`"${clean(bad.raw)}" in "${line}" is not one of the players (${players.map((p) => p.name).join(', ')}).`);
+      continue;
+    }
+    const ids = group.g.map((x) => x.i);
+    if (new Set(ids).size !== ids.length) { errors.push(`"${line}" names the same player twice.`); continue; }
+    rules.push(group.type === 'only-pair-against'
+      ? { type: group.type, a: ids[0], b: ids[1], c: ids[2], d: ids[3] }
+      : { type: group.type, a: ids[0], b: ids[1] });
+  }
+  return { rules, errors };
+}
+
+// Plain-language form of a rule, using current player names.
+export function describeRule(r, players) {
+  const nm = (i) => players[i]?.name ?? `Player ${i + 1}`;
+  if (r.type === 'never-pair') return `${nm(r.a)} and ${nm(r.b)} never pair up`;
+  if (r.type === 'never-oppose') return `${nm(r.a)} and ${nm(r.b)} never play against each other`;
+  if (r.type === 'only-pair-against') return `${nm(r.a)} and ${nm(r.b)} pair up only against ${nm(r.c)} and ${nm(r.d)}`;
+  if (r.type === 'max-consecutive') return `Break after ${r.n} match${r.n > 1 ? 'es' : ''} in a row`;
+  return r.type;
 }

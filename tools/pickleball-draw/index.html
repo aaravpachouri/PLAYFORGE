@@ -111,6 +111,22 @@
   .foot { text-align: center; color: var(--dim); font-size: 12px; margin-top: 24px; }
   .hint { color: var(--dim); font-size: 13px; margin: 4px 0 0; }
   .copied { color: var(--good); }
+  textarea {
+    background: var(--card2); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 10px; padding: 10px 12px; font-size: 15px; width: 100%; outline: none;
+    font-family: inherit; resize: vertical; line-height: 1.5;
+  }
+  textarea:focus { border-color: var(--violet); }
+  .u-ok, .u-bad { font-size: 13px; margin-top: 6px; }
+  .u-ok { color: var(--good); }
+  .u-bad { color: var(--bad); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chips button {
+    background: var(--card2); border: 1px dashed var(--line); color: var(--dim);
+    border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: pointer;
+  }
+  .chips button:hover { color: var(--cyan); border-color: var(--cyan); }
+  .summary { color: var(--dim); font-size: 13px; margin: 4px 0 10px; }
 </style>
 </head>
 <body>
@@ -134,25 +150,15 @@
       <input type="text" id="title" value="BPC Doubles" aria-label="Session title" />
       <input type="number" id="matchCount" value="12" min="1" max="12" style="width:90px; flex-shrink:0" aria-label="Matches" />
     </div>
-    <p class="hint">Matches on the court (max 12).</p>
+    <p class="hint" id="planline">Matches on the court (max 12).</p>
   </div>
 
   <div class="card">
     <h2>Rules for this draw</h2>
-    <div id="rules"></div>
-    <div class="rule-form">
-      <select id="ruleType" class="full">
-        <option value="never-pair">Two players never pair up</option>
-        <option value="only-pair-against">A pair only plays against another pair</option>
-        <option value="max-consecutive">Break after every N matches</option>
-      </select>
-      <select id="ruleA"></select>
-      <select id="ruleB"></select>
-      <select id="ruleC" class="hidden-pair"></select>
-      <select id="ruleD" class="hidden-pair"></select>
-      <input type="number" id="ruleN" value="2" min="1" max="6" style="display:none" aria-label="N matches" />
-      <button class="ghost full" id="addRule">+ Add rule</button>
-    </div>
+    <textarea id="rulesText" rows="5" spellcheck="false" aria-label="Rules, one per line" placeholder="One rule per line, e.g. Harsh and Rashmi never pair up"></textarea>
+    <div id="understood"></div>
+    <p class="hint">Type rules in plain words, one per line. Every rule is checked back to you below, and a rule the tool can't read stops the draw instead of being skipped.</p>
+    <div class="chips" id="examples"></div>
   </div>
 
   <button class="cta" id="generate">Generate draw</button>
@@ -163,29 +169,35 @@
 </div>
 
 <script type="module">
-import { generateDraw, validateDraw, formatForWhatsApp, DrawError } from './draw.mjs';
+import { generateDraw, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError } from './draw.mjs';
 
 const STRONG = 8, NEW = 3;
-const state = {
+const KEY = 'playforge-draw-maker-v2';
+const DEFAULT = {
   players: [
-    { name: 'John', level: STRONG },
-    { name: 'Mark', level: STRONG },
-    { name: 'Paul', level: STRONG },
-    { name: 'Ravi', level: STRONG },
-    { name: 'Harsh', level: NEW },
-    { name: 'Rashmi', level: NEW },
+    { name: 'John', level: STRONG }, { name: 'Mark', level: STRONG },
+    { name: 'Paul', level: STRONG }, { name: 'Ravi', level: STRONG },
+    { name: 'Harsh', level: NEW }, { name: 'Rashmi', level: NEW },
   ],
-  rules: [
-    { type: 'never-pair', a: 4, b: 5 },
-    { type: 'only-pair-against', a: 0, b: 1, c: 2, d: 3 },
-    { type: 'max-consecutive', n: 2 },
-  ],
+  rulesText: 'Harsh and Rashmi never pair up\nJohn and Mark only pair against Paul and Ravi\nEvery player gets a break after 2 matches',
+  title: 'BPC Doubles', matches: 12,
 };
+let state;
+try { state = JSON.parse(localStorage.getItem(KEY)) || DEFAULT; } catch { state = DEFAULT; }
+if (!Array.isArray(state.players) || state.players.length < 1) state = DEFAULT;
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch {} };
 
 const $ = (id) => document.getElementById(id);
-const nameOf = (i) => state.players[i]?.name || `Player ${i + 1}`;
+const EXAMPLES = [
+  ['X and Y never pair up', (p) => `${p[0]} and ${p[1]} never pair up`],
+  ['X and Y only pair against Z and W', (p) => `${p[0]} and ${p[1]} only pair against ${p[2]} and ${p[3]}`],
+  ['X and Y never play against each other', (p) => `${p[0]} and ${p[1]} never play against each other`],
+  ['Break after 2 matches', () => 'Every player gets a break after 2 matches'],
+];
 
-function renderPlayers() {
+function playerNames() { return state.players.map((p, i) => p.name.trim() || `Player ${i + 1}`); }
+
+function renderPlayers(focusLast) {
   const el = $('players');
   el.innerHTML = '';
   state.players.forEach((p, i) => {
@@ -193,109 +205,56 @@ function renderPlayers() {
     row.className = 'row';
     const input = document.createElement('input');
     input.type = 'text'; input.value = p.name; input.placeholder = `Player ${i + 1}`;
-    input.oninput = () => { p.name = input.value.trim() || `Player ${i + 1}`; renderRules(); fillRuleSelects(); };
+    input.setAttribute('aria-label', `Player ${i + 1} name`);
+    input.oninput = () => { p.name = input.value; save(); refresh(); };
+    input.onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); addPlayer(); }
+    };
     const seg = document.createElement('div');
     seg.className = 'seg';
     for (const [label, lvl, cls] of [['Strong', STRONG, 'on-strong'], ['New', NEW, 'on-new']]) {
       const b = document.createElement('button');
       b.textContent = label;
       if (p.level === lvl) b.className = cls;
-      b.onclick = () => { p.level = lvl; renderPlayers(); };
+      b.onclick = () => { p.level = lvl; save(); renderPlayers(); refresh(); };
       seg.appendChild(b);
     }
     const del = document.createElement('button');
     del.className = 'icon-btn'; del.textContent = '×'; del.title = 'Remove player';
-    del.onclick = () => {
-      state.players.splice(i, 1);
-      state.rules = state.rules.filter((r) => [r.a, r.b, r.c, r.d].every((x) => x == null || x < state.players.length));
-      renderAll();
-    };
+    del.onclick = () => { state.players.splice(i, 1); save(); renderPlayers(); refresh(); };
     row.append(input, seg, del);
     el.appendChild(row);
   });
   $('addPlayer').style.display = state.players.length >= 10 ? 'none' : '';
+  if (focusLast) { const ins = el.querySelectorAll('input'); ins[ins.length - 1]?.focus(); }
 }
 
-function ruleText(r) {
-  if (r.type === 'never-pair') return `${nameOf(r.a)} and ${nameOf(r.b)} never pair up`;
-  if (r.type === 'only-pair-against') return `${nameOf(r.a)} and ${nameOf(r.b)} pair up only against ${nameOf(r.c)} and ${nameOf(r.d)}`;
-  if (r.type === 'max-consecutive') return `Every player gets a break after ${r.n} match${r.n > 1 ? 'es' : ''}`;
-  return r.type;
+function addPlayer() {
+  if (state.players.length >= 10) return;
+  state.players.push({ name: '', level: NEW });
+  save(); renderPlayers(true); refresh();
 }
 
-function renderRules() {
-  const el = $('rules');
-  el.innerHTML = '';
-  state.rules.forEach((r, i) => {
-    const div = document.createElement('div');
-    div.className = 'rule';
-    const span = document.createElement('span');
-    span.textContent = ruleText(r);
-    const del = document.createElement('button');
-    del.textContent = '×';
-    del.onclick = () => { state.rules.splice(i, 1); renderRules(); };
-    div.append(span, del);
-    el.appendChild(div);
-  });
+function currentPlayers() { return state.players.map((p, i) => ({ name: playerNames()[i], level: p.level })); }
+
+// Parse what is typed; rules are by name so removing or renaming a player can
+// never silently re-aim a rule at somebody else.
+function readRules() { return parseRules($('rulesText').value, currentPlayers()); }
+
+function refresh() {
+  const n = state.players.length;
+  const m = Math.max(1, Math.min(12, +$('matchCount').value || 12));
+  const total = 4 * m, base = Math.floor(total / Math.max(n, 1));
+  $('planline').textContent = n < 4 ? 'Need at least 4 players for doubles.'
+    : `${n} players, ${m} matches: each plays ${total % n ? `${base}-${base + 1}` : `exactly ${base}`}.`;
+  const u = $('understood');
+  u.innerHTML = '';
+  const { rules, errors } = readRules();
+  for (const r of rules) { const d = document.createElement('div'); d.className = 'u-ok'; d.textContent = '✓ ' + describeRule(r, currentPlayers()); u.appendChild(d); }
+  for (const e of errors) { const d = document.createElement('div'); d.className = 'u-bad'; d.textContent = '✗ ' + e; u.appendChild(d); }
 }
 
-function fillRuleSelects() {
-  for (const id of ['ruleA', 'ruleB', 'ruleC', 'ruleD']) {
-    const sel = $(id);
-    const prev = sel.value;
-    sel.innerHTML = '';
-    state.players.forEach((p, i) => {
-      const o = document.createElement('option');
-      o.value = i; o.textContent = p.name;
-      sel.appendChild(o);
-    });
-    if (prev !== '' && +prev < state.players.length) sel.value = prev;
-  }
-  $('ruleB').value = Math.min(1, state.players.length - 1);
-  $('ruleC').value = Math.min(2, state.players.length - 1);
-  $('ruleD').value = Math.min(3, state.players.length - 1);
-}
-
-function syncRuleForm() {
-  const t = $('ruleType').value;
-  const isPair = t === 'only-pair-against';
-  const isBreak = t === 'max-consecutive';
-  for (const id of ['ruleC', 'ruleD']) $(id).style.display = isPair ? '' : 'none';
-  for (const id of ['ruleA', 'ruleB']) $(id).style.display = isBreak ? 'none' : '';
-  $('ruleN').style.display = isBreak ? '' : 'none';
-}
-
-$('ruleType').onchange = syncRuleForm;
-
-$('addRule').onclick = () => {
-  const t = $('ruleType').value;
-  if (t === 'never-pair') {
-    const a = +$('ruleA').value, b = +$('ruleB').value;
-    if (a === b) return showErr('Pick two different players for a never-pair rule.');
-    state.rules.push({ type: t, a, b });
-  } else if (t === 'only-pair-against') {
-    const ids = ['ruleA', 'ruleB', 'ruleC', 'ruleD'].map((id) => +$(id).value);
-    if (new Set(ids).size !== 4) return showErr('Pick four different players for an "only pair against" rule.');
-    state.rules.push({ type: t, a: ids[0], b: ids[1], c: ids[2], d: ids[3] });
-  } else {
-    const n = +$('ruleN').value || 2;
-    state.rules = state.rules.filter((r) => r.type !== 'max-consecutive');
-    state.rules.push({ type: t, n });
-  }
-  renderRules();
-};
-
-$('addPlayer').onclick = () => {
-  state.players.push({ name: `Player ${state.players.length + 1}`, level: NEW });
-  renderAll();
-};
-
-let lastDraw = null, lastErr = null;
-
-function showErr(msg) {
-  lastErr = msg;
-  renderOutput();
-}
+let lastDraw = null, lastErr = null, lastRules = [];
 
 function renderOutput() {
   const out = $('output');
@@ -313,13 +272,19 @@ function renderOutput() {
   if (!lastDraw) return;
   const card = document.createElement('div');
   card.className = 'card';
+  const title = $('title').value || 'Doubles';
   const h = document.createElement('h2');
-  h.textContent = `${$('title').value || 'Doubles'} — ${lastDraw.matches.length} matches`;
+  h.textContent = `${title} — ${lastDraw.matches.length} matches`;
   card.appendChild(h);
+  const name = (i) => lastDraw.players[i].name;
   for (const m of lastDraw.matches) {
     const div = document.createElement('div');
     div.className = 'match';
-    div.innerHTML = `<span class="num">${m.n}</span><span>${nameOf(m.teamA[0])} &amp; ${nameOf(m.teamA[1])}<span class="vs">vs</span>${nameOf(m.teamB[0])} &amp; ${nameOf(m.teamB[1])}</span>`;
+    const num = document.createElement('span'); num.className = 'num'; num.textContent = m.n;
+    const body = document.createElement('span');
+    const vs = document.createElement('span'); vs.className = 'vs'; vs.textContent = 'vs';
+    body.append(`${name(m.teamA[0])} & ${name(m.teamA[1])}`, vs, `${name(m.teamB[0])} & ${name(m.teamB[1])}`);
+    div.append(num, body);
     card.appendChild(div);
   }
   const counts = document.createElement('div');
@@ -327,15 +292,16 @@ function renderOutput() {
   lastDraw.players.forEach((p, i) => {
     const c = document.createElement('span');
     c.className = 'chip';
-    c.innerHTML = `${p.name} <b>${lastDraw.counts[i]}</b>`;
+    c.append(`${p.name} `);
+    const b = document.createElement('b'); b.textContent = lastDraw.counts[i]; c.appendChild(b);
     counts.appendChild(c);
   });
   card.appendChild(counts);
-  const problems = validateDraw(lastDraw, state.rules);
+  const problems = validateDraw(lastDraw, lastRules);
   const ok = document.createElement('div');
-  ok.className = 'ok';
+  ok.className = problems.length === 0 ? 'ok' : 'err';
   ok.textContent = problems.length === 0
-    ? '✓ Every rule holds and every count is exact.'
+    ? `✓ Checked: ${lastRules.length} rule${lastRules.length === 1 ? '' : 's'} hold and every count is exact.`
     : '⚠ ' + problems.join(' ');
   card.appendChild(ok);
   const btns = document.createElement('div');
@@ -344,21 +310,19 @@ function renderOutput() {
   copy.className = 'cta';
   copy.textContent = 'Copy for WhatsApp';
   copy.onclick = async () => {
-    const text = formatForWhatsApp(lastDraw, $('title').value || 'Doubles');
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
+    const text = formatForWhatsApp(lastDraw, title);
+    try { await navigator.clipboard.writeText(text); }
+    catch {
       const ta = document.createElement('textarea');
       ta.value = text; document.body.appendChild(ta); ta.select();
       document.execCommand('copy'); ta.remove();
     }
     copy.textContent = 'Copied ✓';
-    copy.classList.add('copied');
-    setTimeout(() => { copy.textContent = 'Copy for WhatsApp'; copy.classList.remove('copied'); }, 1800);
+    setTimeout(() => { copy.textContent = 'Copy for WhatsApp'; }, 1800);
   };
   const again = document.createElement('button');
   again.className = 'ghost';
-  again.textContent = 'Regenerate';
+  again.textContent = 'Another draw';
   again.onclick = run;
   btns.append(copy, again);
   card.appendChild(btns);
@@ -366,25 +330,46 @@ function renderOutput() {
 }
 
 function run() {
-  lastErr = null;
-  lastDraw = null;
-  try {
-    lastDraw = generateDraw(state.players, {
-      matches: Math.max(1, Math.min(12, +$('matchCount').value || 12)),
-      rules: state.rules,
-    });
-  } catch (e) {
-    lastErr = e instanceof DrawError ? e.message : 'Something went wrong. Check the players and rules.';
+  lastErr = null; lastDraw = null;
+  const { rules, errors } = readRules();
+  if (errors.length) {
+    lastErr = 'Fix the rule(s) marked ✗ first, so no rule is skipped: ' + errors[0];
+  } else {
+    try {
+      lastRules = rules;
+      lastDraw = generateDraw(currentPlayers(), {
+        matches: Math.max(1, Math.min(12, +$('matchCount').value || 12)),
+        rules,
+      });
+    } catch (e) {
+      lastErr = e instanceof DrawError ? e.message : 'Something went wrong. Check the players and rules.';
+    }
   }
   renderOutput();
   $('output').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
+$('title').value = state.title || 'BPC Doubles';
+$('matchCount').value = state.matches || 12;
+$('rulesText').value = state.rulesText ?? '';
+$('title').oninput = () => { state.title = $('title').value; save(); };
+$('matchCount').oninput = () => { state.matches = +$('matchCount').value || 12; save(); refresh(); };
+$('rulesText').oninput = () => { state.rulesText = $('rulesText').value; save(); refresh(); };
+$('addPlayer').onclick = addPlayer;
 $('generate').onclick = run;
-
-function renderAll() { renderPlayers(); renderRules(); fillRuleSelects(); syncRuleForm(); }
-renderAll();
-run();
+for (const [label, make] of EXAMPLES) {
+  const b = document.createElement('button');
+  b.textContent = '+ ' + label;
+  b.onclick = () => {
+    const nm = playerNames();
+    const t = $('rulesText');
+    t.value = (t.value.trim() ? t.value.replace(/\s*$/, '\n') : '') + make(nm);
+    t.oninput(); t.focus();
+  };
+  $('examples').appendChild(b);
+}
+renderPlayers(); refresh(); run();
 </script>
 </body>
 </html>
+

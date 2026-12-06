@@ -154,8 +154,17 @@
   </div>
 
   <div class="card">
-    <h2>Rules for this draw</h2>
-    <textarea id="rulesText" rows="5" spellcheck="false" aria-label="Rules, one per line" placeholder="One rule per line, e.g. Harsh and Rashmi never pair up"></textarea>
+    <h2>Always enforced (nothing to type)</h2>
+    <div class="u-ok">✓ Every player gets an exact, fair number of matches</div>
+    <div class="u-ok">✓ New players get the extra matches, and play alongside strong partners</div>
+    <div class="u-ok" id="fundStrong">✓ Two strong players are never paired together</div>
+    <div class="u-ok">✓ Teams are balanced, so a strong pair never faces a new pair</div>
+    <p class="hint">These are built in. Only add rules below that are special to this session.</p>
+  </div>
+
+  <div class="card">
+    <h2>Extra rules for this session</h2>
+    <textarea id="rulesText" rows="5" spellcheck="false" aria-label="Rules, one per line" placeholder="Only if you have any. One per line, e.g. Harsh and Rashmi never pair up"></textarea>
     <div id="understood"></div>
     <p class="hint">Type rules in plain words, one per line. Every rule is checked back to you below, and a rule the tool can't read stops the draw instead of being skipped.</p>
     <div class="chips" id="examples"></div>
@@ -172,14 +181,14 @@
 import { generateDraw, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError } from './draw.mjs';
 
 const STRONG = 8, NEW = 3;
-const KEY = 'playforge-draw-maker-v2';
+const KEY = 'playforge-draw-maker-v3';
 const DEFAULT = {
   players: [
     { name: 'John', level: STRONG }, { name: 'Mark', level: STRONG },
     { name: 'Paul', level: STRONG }, { name: 'Ravi', level: STRONG },
     { name: 'Harsh', level: NEW }, { name: 'Rashmi', level: NEW },
   ],
-  rulesText: 'Harsh and Rashmi never pair up\nJohn and Mark only pair against Paul and Ravi\nEvery player gets a break after 2 matches',
+  rulesText: '',
   title: 'BPC Doubles', matches: 12,
 };
 let state;
@@ -301,9 +310,19 @@ function renderOutput() {
   const ok = document.createElement('div');
   ok.className = problems.length === 0 ? 'ok' : 'err';
   ok.textContent = problems.length === 0
-    ? `✓ Checked: ${lastRules.length} rule${lastRules.length === 1 ? '' : 's'} hold and every count is exact.`
+    ? `✓ Checked: ${lastRules.length} rule${lastRules.length === 1 ? '' : 's'} hold, every count is exact and the built-in rules are met.`
     : '⚠ ' + problems.join(' ');
   card.appendChild(ok);
+  const f = lastDraw.fundamental;
+  if (f && f.strongNoPair && f.strongCount > 1) {
+    const note = document.createElement('div');
+    if (f.strongPairs === 0) { note.className = 'ok'; note.textContent = '✓ No two strong players are paired together.'; }
+    else {
+      note.className = 'hint';
+      note.textContent = `Strong players are paired together ${f.strongPairs} time${f.strongPairs === 1 ? '' : 's'}, the fewest possible: with ${f.strongCount} strong of ${lastDraw.players.length} players, strong players have to fill most places.`;
+    }
+    card.appendChild(note);
+  }
   const btns = document.createElement('div');
   btns.className = 'btnrow';
   const copy = document.createElement('button');
@@ -372,4 +391,5 @@ renderPlayers(); refresh(); run();
 </script>
 </body>
 </html>
+
 

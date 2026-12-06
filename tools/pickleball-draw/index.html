@@ -157,8 +157,8 @@
     <h2>Always enforced (nothing to type)</h2>
     <div class="u-ok">✓ Every player gets an exact, fair number of matches</div>
     <div class="u-ok">✓ New players get the extra matches, and play alongside strong partners</div>
-    <div class="u-ok" id="fundStrong">✓ Two strong players are never paired together</div>
-    <div class="u-ok">✓ Teams are balanced, so a strong pair never faces a new pair</div>
+    <div class="u-ok">✓ A strong pair never plays a new pair (no unfair draws)</div>
+    <div class="u-ok">✓ Teams are otherwise balanced, and partners rotate</div>
     <p class="hint">These are built in. Only add rules below that are special to this session.</p>
   </div>
 
@@ -313,15 +313,21 @@ function renderOutput() {
     ? `✓ Checked: ${lastRules.length} rule${lastRules.length === 1 ? '' : 's'} hold, every count is exact and the built-in rules are met.`
     : '⚠ ' + problems.join(' ');
   card.appendChild(ok);
-  const f = lastDraw.fundamental;
-  if (f && f.strongNoPair && f.strongCount > 1) {
-    const note = document.createElement('div');
-    if (f.strongPairs === 0) { note.className = 'ok'; note.textContent = '✓ No two strong players are paired together.'; }
-    else {
+  {
+    let nm = 0, nw = 0;
+    lastDraw.matches.forEach((m) => {
+      for (const t of [m.teamA, m.teamB]) {
+        for (const [x, y] of [[t[0], t[1]], [t[1], t[0]]]) {
+          if (lastDraw.players[x].level <= 4) { nm++; if (lastDraw.players[y].level >= 6) nw++; }
+        }
+      }
+    });
+    if (nm) {
+      const note = document.createElement('div');
       note.className = 'hint';
-      note.textContent = `Strong players are paired together ${f.strongPairs} time${f.strongPairs === 1 ? '' : 's'}, the fewest possible: with ${f.strongCount} strong of ${lastDraw.players.length} players, strong players have to fill most places.`;
+      note.textContent = `New players partnered a strong player in ${nw} of their ${nm} matches. No strong pair plays a new pair.`;
+      card.appendChild(note);
     }
-    card.appendChild(note);
   }
   const btns = document.createElement('div');
   btns.className = 'btnrow';
@@ -391,5 +397,6 @@ renderPlayers(); refresh(); run();
 </script>
 </body>
 </html>
+
 
 

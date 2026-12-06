@@ -239,64 +239,66 @@ test('draws come back fast (under 2 seconds) for Anne\'s session', () => {
 
 
 
-// ---- built-in (fundamental) rules: nothing for the organiser to type ------
+// ---- built-in rule from Anne's email: a strong pair never plays a new pair ----
 import { test as test2 } from 'node:test';
 import assert2 from 'node:assert/strict';
 import { generateDraw as gd2, validateDraw as vd2 } from './draw.mjs';
 const mk = (s, w) => [...s.map((name) => ({ name, level: 8 })), ...w.map((name) => ({ name, level: 3 }))];
-const ssCount = (d, strong) => d.matches.reduce((c, m) => c + [m.teamA, m.teamB].filter((t) => strong.has(t[0]) && strong.has(t[1])).length, 0);
+const steam = (d, S, N) => d.matches.filter((m) => {
+  const k = (t) => (S.has(t[0]) && S.has(t[1]) ? 'S' : N.has(t[0]) && N.has(t[1]) ? 'N' : '');
+  return (k(m.teamA) === 'S' && k(m.teamB) === 'N') || (k(m.teamA) === 'N' && k(m.teamB) === 'S');
+}).length;
 
-test2('built in: with no rules typed, strong players never pair when the session allows it', () => {
-  const pl = mk(['A', 'B'], ['C', 'D', 'E', 'F']);
-  for (let seed = 0; seed < 30; seed++) {
+test2('built in, no rules typed: Anne\'s 4 strong + 2 new gives 12 matches, exactly 8 each, John+Mark never face Harsh+Rashmi', () => {
+  const pl = mk(['John', 'Mark', 'Paul', 'Ravi'], ['Harsh', 'Rashmi']);
+  for (let seed = 0; seed < 100; seed++) {
     const d = gd2(pl, { seed });
-    assert2.equal(ssCount(d, new Set([0, 1])), 0);
-    assert2.equal(d.fundamental.hard, true);
+    assert2.equal(d.matches.length, 12);
+    assert2.deepEqual(d.counts, [8, 8, 8, 8, 8, 8]);
+    assert2.equal(steam(d, new Set([0, 1, 2, 3]), new Set([4, 5])), 0);
     assert2.deepEqual(vd2(d, []), []);
   }
 });
 
-test2('built in: 3 strong + 3 new also never pairs strong with strong', () => {
-  const pl = mk(['A', 'B', 'C'], ['D', 'E', 'F']);
-  for (let seed = 0; seed < 10; seed++) {
-    const d = gd2(pl, { seed });
-    assert2.equal(ssCount(d, new Set([0, 1, 2])), 0);
-    assert2.deepEqual(d.counts, [8, 8, 8, 8, 8, 8]);
-  }
-});
-
-test2('built in: when it is impossible (4 strong + 2 new) pairings are the proven minimum and counts stay exact', () => {
+test2('built in: strong players are allowed to partner (Anne\'s rule 2 needs it)', () => {
   const pl = mk(['John', 'Mark', 'Paul', 'Ravi'], ['Harsh', 'Rashmi']);
-  for (let seed = 0; seed < 20; seed++) {
-    const d = gd2(pl, { seed });
-    assert2.deepEqual(d.counts, [8, 8, 8, 8, 8, 8]);
-    assert2.equal(d.fundamental.minimum, 8);
-    assert2.equal(ssCount(d, new Set([0, 1, 2, 3])), 8);
-  }
-});
-
-test2('built in: 5 players give the extra matches to new players first', () => {
-  const pl = mk(['A', 'B', 'C'], ['D', 'E']);
-  for (let seed = 0; seed < 20; seed++) {
-    const d = gd2(pl, { seed });
-    assert2.deepEqual(d.counts.slice(3), [10, 10]);
-    assert2.deepEqual(d.counts.slice(0, 3), [9, 9, 9].map((x, i) => d.counts[i]));
-    assert2.ok(d.counts.slice(0, 3).every((c) => c === 9 || c === 10));
-  }
-});
-
-test2('built in: the strong rule can be switched off', () => {
-  const pl = mk(['A', 'B', 'C', 'D'], ['E', 'F']);
-  const d = gd2(pl, { seed: 1, fundamental: { strongNoPair: false } });
-  assert2.equal(d.fundamental.strongNoPair, false);
-});
-
-test2('built in: user rules still enforced alongside the built-in rule', () => {
-  const pl = mk(['A', 'B'], ['C', 'D', 'E', 'F']);
-  const rules = [{ type: 'never-pair', a: 2, b: 3 }];
-  for (let seed = 0; seed < 10; seed++) {
+  const rules = [{ type: 'only-pair-against', a: 0, b: 1, c: 2, d: 3 }];
+  let pairedJM = 0;
+  for (let seed = 0; seed < 30; seed++) {
     const d = gd2(pl, { seed, rules });
     assert2.deepEqual(vd2(d, rules), []);
-    assert2.equal(ssCount(d, new Set([0, 1])), 0);
+    for (const m of d.matches) for (const t of [m.teamA, m.teamB]) if (t.includes(0) && t.includes(1)) pairedJM++;
   }
+  assert2.ok(pairedJM > 0);
+});
+
+test2('built in: 5 players, 12 matches: three players get 10 and the extras go to new players first', () => {
+  const pl = mk(['A', 'B', 'C'], ['D', 'E']);
+  for (let seed = 0; seed < 30; seed++) {
+    const d = gd2(pl, { seed });
+    assert2.deepEqual(d.counts.slice(3), [10, 10]);
+    assert2.equal(d.counts.reduce((a, b) => a + b, 0), 48);
+    assert2.ok(d.counts.every((c) => c === 9 || c === 10));
+    assert2.equal(steam(d, new Set([0, 1, 2]), new Set([3, 4])), 0);
+  }
+});
+
+test2('built in: user rules still hold alongside the built-in rule (Anne\'s three examples)', () => {
+  const pl = mk(['John', 'Mark', 'Paul', 'Ravi'], ['Harsh', 'Rashmi']);
+  const rules = [
+    { type: 'never-pair', a: 4, b: 5 },
+    { type: 'only-pair-against', a: 0, b: 1, c: 2, d: 3 },
+    { type: 'max-consecutive', n: 2 },
+  ];
+  for (let seed = 0; seed < 50; seed++) {
+    const d = gd2(pl, { seed, rules });
+    assert2.deepEqual(d.counts, [8, 8, 8, 8, 8, 8]);
+    assert2.deepEqual(vd2(d, rules), []);
+    assert2.equal(steam(d, new Set([0, 1, 2, 3]), new Set([4, 5])), 0);
+  }
+});
+
+test2('built in: all-new or all-strong lineups are not blocked by the guard', () => {
+  assert2.equal(gd2(mk([], ['A', 'B', 'C', 'D', 'E', 'F']), { seed: 1 }).matches.length, 12);
+  assert2.equal(gd2(mk(['A', 'B', 'C', 'D', 'E', 'F'], []), { seed: 1 }).matches.length, 12);
 });

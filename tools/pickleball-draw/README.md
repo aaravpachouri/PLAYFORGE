@@ -24,13 +24,13 @@ every rule before it is shown.
   - Rules are typed in plain words, one per line, and read back as a checklist.
     A line the tool cannot read, or a name it does not know, stops the draw
     instead of being skipped.
-- Built-in rules, nothing to type: exact counts, new players get the extra
-  matches, two strong players are never paired (a hard rule whenever a draw with
-  exact counts allows it; otherwise held to the proven minimum and the page says
-  so, e.g. 4 strong + 2 new players cannot avoid 8 strong pairings). The
-  organiser only types rules special to the session.
-- Teams balanced by seeding (strong/new), so strong pairs never steamroll new
-  pairs, and new players get most of their matches alongside strong partners
+- Built-in rules, nothing to type: exact match counts, new players get the
+  extra matches (5 players: 10 each for the newest first), and a strong pair
+  never plays a new pair (Anne's "unfair draw" example). Strong players may
+  still partner each other, which her own rule 2 relies on. The organiser only
+  types rules special to the session.
+- Teams balanced by seeding (strong/new), and new players get most of their
+  matches alongside strong partners
 - Output is a numbered list plus per-player counts, one tap to copy into
   WhatsApp for hosts and players
 - Honest refusals: if rules conflict or are mathematically impossible (for
@@ -60,5 +60,6 @@ when a player has no legal partner.
 
 This is designed to drop into the PLAYFORGE app as an organiser tab; the core
 (`draw.mjs`) is plain JS with no browser or framework ties.
+
 
 

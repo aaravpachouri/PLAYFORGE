@@ -36,6 +36,9 @@ every rule before it is shown.
 - Honest refusals: if rules conflict or are mathematically impossible (for
   example "break after 2 matches" with 5 players, where everyone plays 9–10 of
   12), it says so and names the tightest rule that does work
+- Refusals that name the clash: when no draw exists, the tool says which rules
+  fight each other (proved by arithmetic, or by building a real draw with one
+  rule softened or removed), so the organiser knows exactly what to change
 
 ## Files
 
@@ -50,7 +53,7 @@ every rule before it is shown.
 node --test
 ```
 
-28 tests cover the organiser's stated requirements: exact counts for 5 and 6
+32 tests cover the organiser's stated requirements: exact counts for 5 and 6
 players, never-pair, only-pair-against, break rules, team balance, new players
 paired with strong partners, refusal on conflicting or impossible rules, and
 the WhatsApp output format, the plain-language rule reader, and fast refusal
@@ -60,6 +63,5 @@ when a player has no legal partner.
 
 This is designed to drop into the PLAYFORGE app as an organiser tab; the core
 (`draw.mjs`) is plain JS with no browser or framework ties.
-
 
 

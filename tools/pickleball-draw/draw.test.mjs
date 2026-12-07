@@ -309,3 +309,72 @@ test2('check line reads naturally with zero, one and several extra rules', () =>
   assert2.match(checkedMessage(1), /1 extra rule hold/);
   assert2.match(checkedMessage(3), /3 extra rules hold/);
 });
+
+test('5 players / 10 matches / break after 3: refusal names the workable break after 4', () => {
+  // Proven impossible (exhaustive check), but the old counting bound misses it.
+  // The diagnosis must build a real draw with break-after-4 and offer that.
+  const five = ANNE_6.slice(0, 5);
+  assert.throws(
+    () => generateDraw(five, { matches: 10, rules: [{ type: 'max-consecutive', n: 3 }], seed: 1 }),
+    /break after 4 matches does work/
+  );
+});
+
+test('a pair that can neither partner nor oppose is named, with the court arithmetic', () => {
+  const five = ANNE_6.slice(0, 5);
+  const rules = [
+    { type: 'never-pair', a: 0, b: 1 },
+    { type: 'never-oppose', a: 0, b: 1 },
+  ];
+  try {
+    generateDraw(five, { matches: 12, rules, seed: 1 });
+    assert.fail('should refuse');
+  } catch (e) {
+    assert.ok(e instanceof DrawError);
+    assert.ok(e.message.includes('John and Mark'), 'names the pair');
+    assert.match(e.message, /may neither pair up nor play against each other/);
+    assert.match(e.message, /forced onto the same court at least 6 times/);
+    assert.match(e.message, /Remove one of those two rules/);
+  }
+});
+
+test('an "only pair against" rule whose allowed match is ruled out names both rules', () => {
+  // John can only partner Mark (barred from everyone else), Mark+John may only
+  // pair against Paul+Ravi, but John may never face Paul: provably impossible.
+  const five = ANNE_6.slice(0, 5);
+  const rules = [
+    { type: 'never-pair', a: 0, b: 2 },
+    { type: 'never-pair', a: 0, b: 3 },
+    { type: 'never-pair', a: 0, b: 4 },
+    { type: 'only-pair-against', a: 0, b: 1, c: 2, d: 3 },
+    { type: 'never-oppose', a: 0, b: 2 },
+  ];
+  try {
+    generateDraw(five, { matches: 12, rules, seed: 1 });
+    assert.fail('should refuse');
+  } catch (e) {
+    assert.ok(e instanceof DrawError);
+    assert.match(e.message, /may only pair up against Paul and Ravi, but that match is ruled out: John and Paul may never play against each other/);
+  }
+});
+
+test('a clash with no provable cause still names the rules in play', () => {
+  // Only the built-in strong/new rule, no typed rules: the fallback must say
+  // what to change instead of the old generic line.
+  const lopsided = [
+    { name: 'A', level: 10 }, { name: 'B', level: 10 },
+    { name: 'C', level: 1 }, { name: 'D', level: 1 },
+  ];
+  const rules = [
+    { type: 'only-pair-against', a: 0, b: 1, c: 2, d: 3 }, // strong pair only vs new pair
+    { type: 'never-pair', a: 0, b: 2 },                    // and every other split blocked
+    { type: 'never-pair', a: 0, b: 3 },
+  ];
+  try {
+    generateDraw(lopsided, { matches: 12, rules, seed: 1 });
+    assert.fail('should refuse');
+  } catch (e) {
+    assert.ok(e instanceof DrawError);
+    assert.match(e.message, /built-in rule says a strong pair never plays a new pair/);
+  }
+});

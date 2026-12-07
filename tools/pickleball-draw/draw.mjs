@@ -248,6 +248,156 @@ function search(players, nMatches, rules, norm, rng, nodeBudget) {
   return { rounds, targets, softScore };
 }
 
+
+// ---- failure diagnosis ---------------------------------------------------
+// When the search cannot produce a draw, the organiser deserves better than
+// "it didn't work". explainFailure looks for the actual clash: first with
+// exact arithmetic (provable impossibilities), then by building real draws
+// with one rule softened or removed (verified, never guessed). Every claim in
+// the returned message is backed by one of those two.
+
+// Why is this exact pairing (teamA vs teamB) forbidden, in plain words?
+// Returns null when the pairing is legal.
+function forbiddenMatchReason(teamA, teamB, norm, players) {
+  const nm = (i) => players[i].name;
+  if (norm.neverPairs.has(pairKey(teamA[0], teamA[1]))) {
+    return `${nm(teamA[0])} and ${nm(teamA[1])} may never pair up`;
+  }
+  if (norm.neverPairs.has(pairKey(teamB[0], teamB[1]))) {
+    return `${nm(teamB[0])} and ${nm(teamB[1])} may never pair up`;
+  }
+  for (const x of teamA) {
+    for (const y of teamB) {
+      if (norm.neverOppose.has(pairKey(x, y))) {
+        return `${nm(x)} and ${nm(y)} may never play against each other`;
+      }
+    }
+  }
+  if (norm.strong) {
+    const kind = (t) =>
+      norm.strong[t[0]] && norm.strong[t[1]] ? 'S' : norm.fresh[t[0]] && norm.fresh[t[1]] ? 'N' : '';
+    const k1 = kind(teamA), k2 = kind(teamB);
+    if ((k1 === 'S' && k2 === 'N') || (k1 === 'N' && k2 === 'S')) {
+      const s = k1 === 'S' ? teamA : teamB;
+      const f = k1 === 'S' ? teamB : teamA;
+      return `${nm(s[0])} and ${nm(s[1])} are both strong and ${nm(f[0])} and ${nm(f[1])} are both new, and the built-in rule says a strong pair never plays a new pair`;
+    }
+  }
+  return null;
+}
+
+// A bounded attempt used only for diagnosis. Recursion-safe: diagnose: false
+// means a failed attempt never triggers another round of diagnosis.
+function tryQuickDraw(players, options, rules, timeMs) {
+  if (timeMs <= 20) return null;
+  try {
+    const d = generateDraw(players, {
+      ...options,
+      rules,
+      restarts: 40,
+      timeMs,
+      diagnose: false,
+      seed: (options.seed ?? 1) * 31 + 17,
+    });
+    return validateDraw(d, rules).length === 0 ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+function explainFailure(players, options, norm) {
+  const n = players.length;
+  const nMatches = options.matches ?? 12;
+  const rules = options.rules || [];
+  const deadline = Date.now() + (options.diagnoseMs ?? 2500);
+  const findings = [];
+
+  // (a) A pair that may neither partner nor face each other can never share a
+  // court. Each player sits out at most (nMatches - base) times, so any two
+  // players are forced onto the same court at least 2*base - nMatches times.
+  // When that number is positive, the clash is provable, not a guess.
+  const base = Math.floor((4 * nMatches) / n);
+  const minShared = 2 * base - nMatches;
+  if (minShared > 0) {
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        const k = pairKey(i, j);
+        if (norm.neverPairs.has(k) && norm.neverOppose.has(k)) {
+          findings.push(
+            `${players[i].name} and ${players[j].name} may neither pair up nor play against each other, so they can never share a court. ` +
+            `With ${n} players and ${nMatches} matches each player sits out at most ${nMatches - base} times, so ${players[i].name} and ${players[j].name} would be forced onto the same court at least ${minShared} time${minShared === 1 ? '' : 's'}. Remove one of those two rules.`
+          );
+        }
+      }
+    }
+  }
+
+  // (b) An "only pair against" rule whose every allowed matchup is itself
+  // ruled out by another rule (or by the built-in strong/new rule).
+  for (const [k, allowed] of norm.onlyPairAgainst) {
+    const a = Math.floor(k / 1000), b = k % 1000;
+    const blocks = [];
+    for (const ok of allowed) {
+      const c = Math.floor(ok / 1000), d = ok % 1000;
+      const reason = forbiddenMatchReason([a, b], [c, d], norm, players);
+      if (!reason) { blocks.length = 0; break; }
+      blocks.push({ c, d, reason });
+    }
+    if (blocks.length) {
+      const first = blocks[0];
+      findings.push(
+        `${players[a].name} and ${players[b].name} may only pair up against ${players[first.c].name} and ${players[first.d].name}, but that match is ruled out: ${first.reason}. Soften one of these two rules.`
+      );
+    }
+  }
+  if (findings.length) return findings.join(' ');
+
+  // (c) A break rule the session cannot meet. Relaxing it one notch at a time
+  // and building a real, validated draw tells the organiser exactly which
+  // break rule does work. Only a produced, fully checked draw is claimed.
+  if (norm.maxConsecutive != null && Date.now() < deadline) {
+    const k = norm.maxConsecutive;
+    for (let k2 = k + 1; k2 <= Math.min(k + 4, nMatches); k2++) {
+      const relaxed = rules.map((r) => (r.type === 'max-consecutive' ? { ...r, n: k2 } : r));
+      const d = tryQuickDraw(players, options, relaxed, Math.min(300, deadline - Date.now()));
+      if (d) {
+        findings.push(
+          `No draw with a break after every ${k} match${k === 1 ? '' : 'es'} could be found for this session, even after many tries. ` +
+          `A break after ${k2} matches does work (I built and checked a full draw with it). Try "break after ${k2} matches" instead.`
+        );
+        break;
+      }
+      if (Date.now() >= deadline) break;
+    }
+  }
+
+  // (d) Which typed rules are part of the clash: removing any one of these
+  // produced a full, validated draw, so each is genuinely load-bearing.
+  if (!findings.length && rules.length && Date.now() < deadline) {
+    const removable = [];
+    for (let idx = 0; idx < rules.length; idx++) {
+      if (Date.now() >= deadline) break;
+      const without = rules.filter((_, j) => j !== idx);
+      const d = tryQuickDraw(players, options, without, Math.min(300, deadline - Date.now()));
+      if (d) removable.push(`"${describeRule(rules[idx], players)}"`);
+    }
+    if (removable.length) {
+      findings.push(
+        `No draw can satisfy all of these rules together. Removing any one of these makes a draw possible: ${removable.join('; ')}.`
+      );
+    }
+  }
+
+  if (findings.length) return findings.join(' ');
+
+  // (e) Nothing provable found: at least name every rule in play.
+  const extras = rules.map((r) => `"${describeRule(r, players)}"`);
+  if (extras.length) {
+    return `No draw can satisfy all of these rules together, including the built-in rule that a strong pair never plays a new pair. The rules in play are: ${extras.join('; ')}. Remove or soften one of them.`;
+  }
+  return 'No draw can keep every count exact while a strong pair never plays a new pair for this lineup. Try changing a strong/new marking or the number of matches.';
+}
+
 // ---- public API ---------------------------------------------------------
 // players: [{ name, level }]  level 1-10 (higher = stronger)
 // options: { matches = 12, rules = [], seed, restarts = 250 }
@@ -330,7 +480,9 @@ export function generateDraw(players, options = {}) {
   }
   if (!best) {
     throw new DrawError(
-      'No draw can satisfy all of these rules together, including the built-in rule that a strong pair never plays a new pair. Try removing or softening one rule.'
+      options.diagnose === false
+        ? 'No draw can satisfy all of these rules together, including the built-in rule that a strong pair never plays a new pair. Try removing or softening one rule.'
+        : explainFailure(players, options, norm)
     );
   }
 

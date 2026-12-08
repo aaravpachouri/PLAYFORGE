@@ -1,6 +1,6 @@
-import { generateOptions, validateDraw, DrawError } from './draw.mjs';
+import { generateOptions, validateDraw, DrawError, backToBackFloor } from './draw.mjs';
 const names=['John','Mark','Paul','Ravi','Harsh','Rashmi','Asha','Dev','Kiran','Mei'];
-let seedN=1000, ok=0, refused=0, bad=[], worst=0, optTotal=0, run4=0, total=0;
+let seedN=1000, ok=0, refused=0, bad=[], worst=0, optTotal=0, pattern=0, total=0, bestB2B={}, floorBeaten=0;
 const rnd=()=>{seedN=(seedN*1103515245+12345)>>>0;return seedN/2**32};
 for(let r=0;r<150;r++){
   const n=[4,5,5,5,6,6,7,8][Math.floor(rnd()*8)];
@@ -20,18 +20,24 @@ for(let r=0;r<150;r++){
   try{
     const o=generateOptions(players,{matches,rules,seed:r+1});
     for(const x of o){const p=validateDraw(x.draw,rules);if(p.length)bad.push({r,p});
-      const c=x.draw.counts;if(Math.max(...c)-Math.min(...c)>1)bad.push({r,c});}
+      const c=x.draw.counts;if(Math.max(...c)-Math.min(...c)>1)bad.push({r,c});
+      if(x.stats.backToBack<backToBackFloor(x.draw))floorBeaten++;}
     ok++;optTotal+=o.length;
-    if(n===5&&matches===12&&!rules.length){total++;if(o[0].stats.longestRun<=4)run4++;}
   }catch(e){ if(e instanceof DrawError)refused++; else bad.push({r,err:String(e)}); }
   worst=Math.max(worst,Date.now()-t);
 }
-// dedicated 5-player 12-match runs
+// dedicated 5-player 12-match runs: the best draw must be Anne's paper
+// pattern as far as the arithmetic allows - back-to-backs at the floor (33),
+// early long runs at their practical minimum, everyone's first break early.
 for(let r=0;r<100;r++){
   const players=names.slice(0,5).map((name,i)=>({name,level:[9,9,8,8,4][ (i+r)%5 ]}));
   const o=generateOptions(players,{matches:12,seed:r+500});
-  for(const x of o){if(validateDraw(x.draw,[]).length)bad.push({r,v:1});const c=[...x.draw.counts].sort((a,b)=>a-b);if(c.join()!=='9,9,10,10,10')bad.push({r,c});}
-  total++; if(o[0].stats.longestRun<=4)run4++;
+  for(const x of o){if(validateDraw(x.draw,[]).length)bad.push({r,v:1});const c=[...x.draw.counts].sort((a,b)=>a-b);if(c.join()!=='9,9,10,10,10')bad.push({r,c});
+    if(x.stats.backToBack<backToBackFloor(x.draw))floorBeaten++;}
+  const b=o[0];
+  bestB2B[b.stats.backToBack]=(bestB2B[b.stats.backToBack]||0)+1;
+  if(b.stats.backToBack===backToBackFloor(b.draw)&&b.stats.earlyRunPenalty<=4&&b.stats.firstBreakBy<=6)pattern++;
+  total++;
 }
-console.log(JSON.stringify({runs:150+100,ok:ok+100,refusedWithReason:refused,invalidOrCrash:bad.length,worstMs:worst,avgOptions:(optTotal/ok).toFixed(1),fiveP12_bestLongestRunLE4:`${run4}/${total}`}));
-if(bad.length){console.log(JSON.stringify(bad.slice(0,5)));process.exit(1)}
+console.log(JSON.stringify({runs:150+100,ok:ok+100,refusedWithReason:refused,invalidOrCrash:bad.length,floorBeaten,worstMs:worst,avgOptions:(optTotal/ok).toFixed(1),fiveP12_bestBackToBack:bestB2B,fiveP12_annePattern:`${pattern}/${total}`}));
+if(bad.length||floorBeaten){console.log(JSON.stringify(bad.slice(0,5)));process.exit(1)}

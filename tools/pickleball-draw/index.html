@@ -302,9 +302,7 @@ function renderOutput() {
   }
   const bs = document.createElement('div');
   bs.className = 'summary';
-  const floor = backToBackFloor(lastDraw);
-  bs.textContent = breakSummary(stats, lastDraw.players.length, lastDraw.matches.length) +
-    (lastDraw.players.length > 4 ? ` (the arithmetic floor for this lineup is ${floor})` : '');
+  bs.textContent = breakSummary(stats, lastDraw.players.length, lastDraw.matches.length, backToBackFloor(lastDraw));
   card.appendChild(bs);
   if (lastDraw.players.length > 4) {
     const so = document.createElement('div');
@@ -429,5 +427,4 @@ renderPlayers(); refresh(); run();
 </script>
 </body>
 </html>
-
 

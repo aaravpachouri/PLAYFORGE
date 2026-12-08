@@ -41,10 +41,16 @@ every rule before it is shown.
   rule softened or removed), so the organiser knows exactly what to change
 
 - Randomize draw: the page builds several different, fully checked draws for
-  the same players and rules and ranks them by breaks (shortest run of
-  matches in a row first, then fewest back-to-back matches). Tap a draw to
-  view it, or "Randomize draw" for a fresh set. Each match shows who sits out.
-  The page shows each player's sit-out matches and the arithmetic floor for back-to-backs, so the organiser can see how close a draw is to the best possible. Refusals work exactly as before.
+  the same players and rules and ranks them by the organiser's own break
+  pattern (Anne's paper draw for 5 players): fewest back-to-back matches
+  first, then nobody playing 4+ in a row inside the first 7 matches, then
+  back-to-backs pushed to the later matches, then everyone's first break
+  early. Tap a draw to view it, or "Randomize draw" for a fresh set. Each
+  match shows who sits out, and the page lists every player's sit-out
+  matches. The back-to-back floor shown is exact arithmetic, including the
+  sits the first and last matches force (5 players x 12 matches: 33, not the
+  naive 31), and the best draw reaches it, so the page can say "the fewest
+  possible for this lineup" when it is. Refusals work exactly as before.
 
 ## Files
 
@@ -60,7 +66,7 @@ every rule before it is shown.
 node --test
 ```
 
-42 tests cover the organiser's stated requirements: exact counts for 5 and 6
+45 tests cover the organiser's stated requirements: exact counts for 5 and 6
 players, never-pair, only-pair-against, break rules, team balance, new players
 paired with strong partners, refusal on conflicting or impossible rules, and
 the WhatsApp output format, the plain-language rule reader, and fast refusal
@@ -70,4 +76,3 @@ when a player has no legal partner.
 
 This is designed to drop into the PLAYFORGE app as an organiser tab; the core
 (`draw.mjs`) is plain JS with no browser or framework ties.
-

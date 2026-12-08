@@ -380,7 +380,7 @@ test('a clash with no provable cause still names the rules in play', () => {
 });
 
 // ---- Randomize draw (Anne's request: several valid draws, pick the best breaks) ----
-import { generateOptions, breakStats, sittersOf } from './draw.mjs';
+import { generateOptions, breakStats, sittersOf, backToBackFloor, sitOutMatches } from './draw.mjs';
 
 const FIVE = ANNE_6.slice(0, 5);
 
@@ -449,4 +449,19 @@ test('randomize: comes back fast (under 8 seconds)', () => {
   const t = Date.now();
   generateOptions(FIVE, { matches: 12, seed: 9 });
   assert.ok(Date.now() - t < 8000);
+});
+
+test('randomize: back-to-back count never goes below the arithmetic floor, and the best draw is close to it', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const opts = generateOptions(FIVE, { matches: 12, seed });
+    const floor = backToBackFloor(opts[0].draw);
+    for (const o of opts) assert.ok(o.stats.backToBack >= floor, 'below floor is impossible');
+    assert.ok(opts[0].stats.backToBack <= floor + 4, `best ${opts[0].stats.backToBack} vs floor ${floor}`);
+  }
+});
+
+test('randomize: sitOutMatches agrees with the draw', () => {
+  const [{ draw }] = generateOptions(FIVE, { matches: 12, seed: 6 });
+  const so = sitOutMatches(draw);
+  so.forEach((x, i) => assert.equal(x.matches.length, 12 - draw.counts[i]));
 });

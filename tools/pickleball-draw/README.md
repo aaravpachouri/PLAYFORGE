@@ -46,8 +46,7 @@ every rule before it is shown.
   first, then nobody playing 4+ in a row inside the first 7 matches, then
   back-to-backs pushed to the later matches, then everyone's first break
   early. Tap a draw to view it, or "Randomize draw" for a fresh set. Each
-  match shows who sits out, and the page lists every player's sit-out
-  matches. The back-to-back floor shown is exact arithmetic, including the
+  match shows who sits out. The back-to-back floor shown is exact arithmetic, including the
   sits the first and last matches force (5 players x 12 matches: 33, not the
   naive 31), and the best draw reaches it, so the page can say "the fewest
   possible for this lineup" when it is. Refusals work exactly as before.

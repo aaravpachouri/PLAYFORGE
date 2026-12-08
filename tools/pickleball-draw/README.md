@@ -40,12 +40,19 @@ every rule before it is shown.
   fight each other (proved by arithmetic, or by building a real draw with one
   rule softened or removed), so the organiser knows exactly what to change
 
+- Randomize draw: the page builds several different, fully checked draws for
+  the same players and rules and ranks them by breaks (shortest run of
+  matches in a row first, then fewest back-to-back matches). Tap a draw to
+  view it, or "Randomize draw" for a fresh set. Each match shows who sits out.
+  The page shows each player's sit-out matches and the arithmetic floor for back-to-backs, so the organiser can see how close a draw is to the best possible. Refusals work exactly as before.
+
 ## Files
 
 - `index.html` — the whole app. Open it in any browser; no build, no server,
   no account. Works offline on a phone.
 - `draw.mjs` — the generator and validator (ES module, no dependencies).
 - `draw.test.mjs` — the requirement tests.
+- `stress.mjs` — 250 random sessions (`node stress.mjs`): every draw offered must validate.
 
 ## Run the tests
 
@@ -53,7 +60,7 @@ every rule before it is shown.
 node --test
 ```
 
-32 tests cover the organiser's stated requirements: exact counts for 5 and 6
+42 tests cover the organiser's stated requirements: exact counts for 5 and 6
 players, never-pair, only-pair-against, break rules, team balance, new players
 paired with strong partners, refusal on conflicting or impossible rules, and
 the WhatsApp output format, the plain-language rule reader, and fast refusal
@@ -63,5 +70,4 @@ when a player has no legal partner.
 
 This is designed to drop into the PLAYFORGE app as an organiser tab; the core
 (`draw.mjs`) is plain JS with no browser or framework ties.
-
 

@@ -204,7 +204,10 @@ function search(players, nMatches, rules, norm, rng, nodeBudget) {
     const need = sitPerRound - forced.length;
     if (need <= others.length) {
       // first try: those with the most sits left; then random tries
-      const byMost = others.slice().sort((a, b) => sitsLeft[b] - sitsLeft[a]);
+      // preferBreaks: sit the players who have played the most matches in a row
+      // first, so breaks are spread out instead of bunched up.
+      const byMost = others.slice().sort((a, b) =>
+        norm.preferBreaks && runLen[b] !== runLen[a] ? runLen[b] - runLen[a] : sitsLeft[b] - sitsLeft[a]);
       tries.push(byMost.slice(0, need));
       for (let t = 0; t < 12; t++) tries.push(shuffle(others, rng).slice(0, need));
     }
@@ -456,6 +459,7 @@ export function generateDraw(players, options = {}) {
   // "We can't have John and Mark partnering to play against Harsh and Rashmi,
   // because that would be an unfair draw." Hard rule, always on. The organiser
   // types nothing for it. Strong players may still partner each other.
+  norm.preferBreaks = options.preferBreaks === true;
   const strongLevel = options.strongLevel ?? 6;
   const newLevel = options.newLevel ?? 4;
   norm.strong = players.map((p) => p.level >= strongLevel);
@@ -652,4 +656,107 @@ export function checkedMessage(nExtra) {
   return nExtra > 0
     ? `✓ Checked: ${nExtra} extra rule${nExtra === 1 ? '' : 's'} hold, every count is exact and the built-in rules are met.`
     : '✓ Checked: every count is exact and the built-in rules are met.';
+}
+
+
+// ---- breaks and "randomize draw" ----------------------------------------
+// Who sits out each match (indexes into draw.players).
+export function sittersOf(draw) {
+  return draw.matches.map((m) => {
+    const playing = new Set([...m.teamA, ...m.teamB]);
+    return draw.players.map((_, i) => i).filter((i) => !playing.has(i));
+  });
+}
+
+// Break quality of a finished draw. A "back-to-back" is a player playing two
+// matches in a row. Fewer back-to-backs and a shorter longest run are better.
+export function breakStats(draw) {
+  const n = draw.players.length;
+  const perPlayer = draw.players.map((p) => ({ name: p.name, longestRun: 0, backToBack: 0, sitOuts: 0 }));
+  const run = new Array(n).fill(0);
+  for (const m of draw.matches) {
+    const playing = new Set([...m.teamA, ...m.teamB]);
+    for (let i = 0; i < n; i++) {
+      const st = perPlayer[i];
+      if (playing.has(i)) {
+        if (run[i] > 0) st.backToBack++;
+        run[i]++;
+        if (run[i] > st.longestRun) st.longestRun = run[i];
+      } else {
+        run[i] = 0;
+        st.sitOuts++;
+      }
+    }
+  }
+  const longestRun = Math.max(...perPlayer.map((x) => x.longestRun));
+  const backToBack = perPlayer.reduce((a, x) => a + x.backToBack, 0);
+  return { perPlayer, longestRun, backToBack };
+}
+
+const drawSignature = (d) => d.matches.map((m) => [m.teamA.slice().sort().join('-'), m.teamB.slice().sort().join('-')].sort().join('v')).join('|');
+
+// "Randomize draw": builds several different, fully valid draws for the same
+// players and rules and ranks them by breaks (shortest longest-run first, then
+// fewest back-to-backs). Every draw returned has passed validateDraw, so the
+// organiser can pick any of them. Refuses exactly like generateDraw when no
+// draw exists: the DrawError from the first attempt is passed through.
+// options: generateDraw options plus { count = 8, seed }
+export function generateOptions(players, options = {}) {
+  const count = Math.max(1, Math.min(20, options.count ?? 8));
+  const baseSeed = options.seed ?? Math.floor(Math.random() * 2 ** 31);
+  const deadline = Date.now() + (options.totalMs ?? 3000);
+  const rules = options.rules || [];
+  const seen = new Set();
+  const out = [];
+  let firstError = null, attempts = 0;
+  // Build a wider pool than we show, then keep the best few: more chances at tighter breaks.
+  const pool = count * 6;
+  const maxAttempts = pool * 2;
+  while (out.length < pool && attempts < maxAttempts && (attempts === 0 || Date.now() < deadline)) {
+    const seed = (baseSeed + attempts * 104729) >>> 0;
+    const preferBreaks = attempts % 3 !== 2; // mostly break-aware, with some plain draws for variety
+    attempts++;
+    let d;
+    try {
+      d = generateDraw(players, { ...options, seed, preferBreaks, restarts: options.restarts ?? 60, timeMs: options.timeMs ?? 500 });
+    } catch (e) {
+      if (!(e instanceof DrawError)) throw e;
+      if (out.length === 0 && attempts === 1) throw e; // a refusal is final, with its own plain reason
+      firstError = firstError || e;
+      continue;
+    }
+    if (validateDraw(d, rules).length) continue;
+    const sig = drawSignature(d);
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    out.push({ draw: d, stats: breakStats(d), seed });
+  }
+  if (!out.length) throw firstError || new DrawError('No draw could be built. Check the players and rules.');
+  out.sort((x, y) => x.stats.longestRun - y.stats.longestRun || x.stats.backToBack - y.stats.backToBack);
+  return out.slice(0, count);
+}
+
+// One short line about a draw's breaks, for the page.
+export function breakSummary(stats, nPlayers, nMatches) {
+  if (nPlayers <= 4) return 'Everyone plays every match.';
+  return `Longest run: ${stats.longestRun} in a row · Back-to-back matches: ${stats.backToBack}`;
+}
+
+// Fewest back-to-back matches any draw could possibly have for these counts.
+// A player with p plays and s sit-outs has at most s + 1 runs, so at least
+// p - (s + 1) back-to-backs. This is a floor from arithmetic, not a promise:
+// real draws can sit above it. Used only to show the organiser how close a
+// draw is to the best possible.
+export function backToBackFloor(draw) {
+  const m = draw.matches.length;
+  return draw.counts.reduce((a, p) => a + Math.max(0, p - (m - p + 1)), 0);
+}
+
+// Per-player list of the matches they sit out (1-based), for the page.
+export function sitOutMatches(draw) {
+  const sits = sittersOf(draw);
+  return draw.players.map((p, i) => ({
+    name: p.name,
+    matches: sits.map((s, idx) => (s.includes(i) ? idx + 1 : null)).filter((x) => x != null),
+  }));
 }

@@ -178,7 +178,7 @@
 </div>
 
 <script type="module">
-import { generateDraw, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage } from './draw.mjs';
+import { generateOptions, breakStats, breakSummary, sittersOf, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage } from './draw.mjs';
 
 const STRONG = 8, NEW = 3;
 const KEY = 'playforge-draw-maker-v3';
@@ -263,7 +263,7 @@ function refresh() {
   for (const e of errors) { const d = document.createElement('div'); d.className = 'u-bad'; d.textContent = '✗ ' + e; u.appendChild(d); }
 }
 
-let lastDraw = null, lastErr = null, lastRules = [];
+let lastDraw = null, lastErr = null, lastRules = [], lastOptions = [], selIdx = 0;
 
 function renderOutput() {
   const out = $('output');
@@ -286,6 +286,24 @@ function renderOutput() {
   h.textContent = `${title} — ${lastDraw.matches.length} matches`;
   card.appendChild(h);
   const name = (i) => lastDraw.players[i].name;
+  const sits = sittersOf(lastDraw);
+  const stats = breakStats(lastDraw);
+  if (lastOptions.length > 1) {
+    const pick = document.createElement('div');
+    pick.className = 'chips';
+    lastOptions.forEach((o, k) => {
+      const b = document.createElement('button');
+      b.textContent = `Draw ${k + 1}${k === 0 ? ' (best breaks)' : ''} · ${o.stats.backToBack} back-to-back`;
+      if (k === selIdx) { b.style.color = 'var(--cyan)'; b.style.borderColor = 'var(--cyan)'; }
+      b.onclick = () => { selIdx = k; lastDraw = lastOptions[k].draw; renderOutput(); };
+      pick.appendChild(b);
+    });
+    card.appendChild(pick);
+  }
+  const bs = document.createElement('div');
+  bs.className = 'summary';
+  bs.textContent = breakSummary(stats, lastDraw.players.length, lastDraw.matches.length);
+  card.appendChild(bs);
   for (const m of lastDraw.matches) {
     const div = document.createElement('div');
     div.className = 'match';
@@ -293,6 +311,11 @@ function renderOutput() {
     const body = document.createElement('span');
     const vs = document.createElement('span'); vs.className = 'vs'; vs.textContent = 'vs';
     body.append(`${name(m.teamA[0])} & ${name(m.teamA[1])}`, vs, `${name(m.teamB[0])} & ${name(m.teamB[1])}`);
+    if (sits[m.n - 1].length) {
+      const sit = document.createElement('span'); sit.className = 'hint';
+      sit.textContent = '  (sits: ' + sits[m.n - 1].map(name).join(', ') + ')';
+      body.append(sit);
+    }
     div.append(num, body);
     card.appendChild(div);
   }
@@ -347,7 +370,7 @@ function renderOutput() {
   };
   const again = document.createElement('button');
   again.className = 'ghost';
-  again.textContent = 'Another draw';
+  again.textContent = 'Randomize draw';
   again.onclick = run;
   btns.append(copy, again);
   card.appendChild(btns);
@@ -355,17 +378,18 @@ function renderOutput() {
 }
 
 function run() {
-  lastErr = null; lastDraw = null;
+  lastErr = null; lastDraw = null; lastOptions = []; selIdx = 0;
   const { rules, errors } = readRules();
   if (errors.length) {
     lastErr = 'Fix the rule(s) marked ✗ first, so no rule is skipped: ' + errors[0];
   } else {
     try {
       lastRules = rules;
-      lastDraw = generateDraw(currentPlayers(), {
+      lastOptions = generateOptions(currentPlayers(), {
         matches: Math.max(1, Math.min(12, +$('matchCount').value || 12)),
         rules,
       });
+      lastDraw = lastOptions[0].draw;
     } catch (e) {
       lastErr = e instanceof DrawError ? e.message : 'Something went wrong. Check the players and rules.';
     }
@@ -397,6 +421,5 @@ renderPlayers(); refresh(); run();
 </script>
 </body>
 </html>
-
 
 

@@ -704,13 +704,15 @@ const drawSignature = (d) => d.matches.map((m) => [m.teamA.slice().sort().join('
 export function generateOptions(players, options = {}) {
   const count = Math.max(1, Math.min(20, options.count ?? 8));
   const baseSeed = options.seed ?? Math.floor(Math.random() * 2 ** 31);
-  const deadline = Date.now() + (options.totalMs ?? 6000);
+  const deadline = Date.now() + (options.totalMs ?? 3000);
   const rules = options.rules || [];
   const seen = new Set();
   const out = [];
   let firstError = null, attempts = 0;
-  const maxAttempts = count * 6;
-  while (out.length < count && attempts < maxAttempts && (attempts === 0 || Date.now() < deadline)) {
+  // Build a wider pool than we show, then keep the best few: more chances at tighter breaks.
+  const pool = count * 6;
+  const maxAttempts = pool * 2;
+  while (out.length < pool && attempts < maxAttempts && (attempts === 0 || Date.now() < deadline)) {
     const seed = (baseSeed + attempts * 104729) >>> 0;
     const preferBreaks = attempts % 3 !== 2; // mostly break-aware, with some plain draws for variety
     attempts++;
@@ -731,11 +733,30 @@ export function generateOptions(players, options = {}) {
   }
   if (!out.length) throw firstError || new DrawError('No draw could be built. Check the players and rules.');
   out.sort((x, y) => x.stats.longestRun - y.stats.longestRun || x.stats.backToBack - y.stats.backToBack);
-  return out;
+  return out.slice(0, count);
 }
 
 // One short line about a draw's breaks, for the page.
 export function breakSummary(stats, nPlayers, nMatches) {
   if (nPlayers <= 4) return 'Everyone plays every match.';
   return `Longest run: ${stats.longestRun} in a row · Back-to-back matches: ${stats.backToBack}`;
+}
+
+// Fewest back-to-back matches any draw could possibly have for these counts.
+// A player with p plays and s sit-outs has at most s + 1 runs, so at least
+// p - (s + 1) back-to-backs. This is a floor from arithmetic, not a promise:
+// real draws can sit above it. Used only to show the organiser how close a
+// draw is to the best possible.
+export function backToBackFloor(draw) {
+  const m = draw.matches.length;
+  return draw.counts.reduce((a, p) => a + Math.max(0, p - (m - p + 1)), 0);
+}
+
+// Per-player list of the matches they sit out (1-based), for the page.
+export function sitOutMatches(draw) {
+  const sits = sittersOf(draw);
+  return draw.players.map((p, i) => ({
+    name: p.name,
+    matches: sits.map((s, idx) => (s.includes(i) ? idx + 1 : null)).filter((x) => x != null),
+  }));
 }

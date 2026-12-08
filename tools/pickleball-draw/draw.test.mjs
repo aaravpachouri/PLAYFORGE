@@ -400,14 +400,38 @@ test('randomize: 5 players, 12 matches gives several distinct, fully valid draws
   }
 });
 
-test('randomize: draws are ranked best breaks first and the best has no run longer than 4', () => {
+test('randomize: draws are ranked by Anne\'s pattern: fewest back-to-backs, then no early long runs, then back-to-backs late', () => {
   for (let seed = 1; seed <= 15; seed++) {
     const opts = generateOptions(FIVE, { matches: 12, seed });
+    const key = (s) => [s.backToBack, s.earlyRunPenalty, s.backToBackTiming, s.longestRun, s.firstBreakBy];
     for (let i = 1; i < opts.length; i++) {
-      const a = opts[i - 1].stats, b = opts[i].stats;
-      assert.ok(a.longestRun < b.longestRun || (a.longestRun === b.longestRun && a.backToBack <= b.backToBack));
+      const a = key(opts[i - 1].stats), b = key(opts[i].stats);
+      let ok = true;
+      for (let k = 0; k < a.length; k++) {
+        if (a[k] < b[k]) break;
+        if (a[k] > b[k]) { ok = false; break; }
+      }
+      assert.ok(ok, `draw ${i} ranks above draw ${i + 1} but scores worse`);
     }
-    assert.ok(opts[0].stats.longestRun <= 4, `best draw longest run ${opts[0].stats.longestRun}`);
+  }
+});
+
+test('randomize: the best 5-player draw is Anne\'s paper pattern as far as the arithmetic allows', () => {
+  // For 5 players x 12 matches the fewest back-to-backs any draw can have is
+  // 33 (proved in backToBackFloor). Nor can the early rounds be perfect:
+  // no run over 3 in a row inside the first 7 matches would need 9 sit-outs
+  // in those rounds (a player sitting only once must sit exactly match 4,
+  // which only one player can do), and only 7 exist. The best draw must sit
+  // on the count limit exactly, with early long runs at their practical
+  // minimum and everyone's first break early.
+  for (let seed = 1; seed <= 15; seed++) {
+    const opts = generateOptions(FIVE, { matches: 12, seed });
+    const best = opts[0];
+    const floor = backToBackFloor(best.draw);
+    assert.equal(floor, 33, 'refined floor for 5 players x 12 matches');
+    assert.equal(best.stats.backToBack, 33, 'best draw reaches the floor: the fewest possible');
+    assert.ok(best.stats.earlyRunPenalty <= 4, `early long-run penalty ${best.stats.earlyRunPenalty} above the best achievable 4`);
+    assert.ok(best.stats.firstBreakBy <= 6, `everyone should sit within the first 6 matches, got ${best.stats.firstBreakBy}`);
   }
 });
 
@@ -451,13 +475,49 @@ test('randomize: comes back fast (under 8 seconds)', () => {
   assert.ok(Date.now() - t < 8000);
 });
 
-test('randomize: back-to-back count never goes below the arithmetic floor, and the best draw is close to it', () => {
+test('randomize: back-to-back count never goes below the refined arithmetic floor, and the best draw reaches it', () => {
   for (let seed = 1; seed <= 10; seed++) {
     const opts = generateOptions(FIVE, { matches: 12, seed });
     const floor = backToBackFloor(opts[0].draw);
     for (const o of opts) assert.ok(o.stats.backToBack >= floor, 'below floor is impossible');
-    assert.ok(opts[0].stats.backToBack <= floor + 4, `best ${opts[0].stats.backToBack} vs floor ${floor}`);
+    assert.equal(opts[0].stats.backToBack, floor, 'best draw is the fewest back-to-backs possible');
   }
+});
+
+test('floor: known values, including the boundary-sit correction', () => {
+  const mkDraw = (counts, m, n) => ({ counts, matches: new Array(m).fill(0).map(() => ({ teamA: [0, 1], teamB: [2, 3] })), players: new Array(n).fill(0).map((_, i) => ({ name: 'P' + i })) });
+  assert.equal(backToBackFloor(mkDraw([10, 10, 10, 9, 9], 12, 5)), 33);  // plain bound 31 + 2 boundary sits
+  assert.equal(backToBackFloor(mkDraw([8, 8, 8, 8, 8, 8], 12, 6)), 22);   // plain bound 18 + 4
+  assert.equal(backToBackFloor(mkDraw([12, 12, 12, 12], 12, 4)), 44);     // nobody ever sits
+  assert.equal(backToBackFloor(mkDraw([6, 6, 6, 6, 6, 6, 6, 6], 12, 8)), 0); // boundary correction stays quiet for big squads
+  assert.equal(backToBackFloor(mkDraw([1, 1, 1, 1, 0], 1, 5)), 0);        // a single match can have no back-to-backs
+});
+
+test('breakStats: early long runs and first-break measures separate Anne\'s pattern from its opposite', () => {
+  // Two hand-built 5-player x 12-match draws with the SAME back-to-back count
+  // (33, the floor). front-loads breaks like Anne's paper pattern; back puts
+  // the back-to-backs early and the breaks late. Note backToBackTiming cannot
+  // tell them apart: with exactly one sitter per round, 3 players play every
+  // adjacent pair of rounds, so the weighted total is a constant 198. The
+  // pattern is judged by earlyRunPenalty and firstBreakBy.
+  const mk = (sitSeq) => ({
+    matches: sitSeq.map((sit) => {
+      const four = [0, 1, 2, 3, 4].filter((i) => i !== sit);
+      return { teamA: [four[0], four[1]], teamB: [four[2], four[3]] };
+    }),
+    players: [0, 1, 2, 3, 4].map((i) => ({ name: 'P' + i })),
+  });
+  const front = breakStats(mk([0, 1, 2, 3, 4, 0, 1, 2, 3, 4, 0, 1]));
+  const back = breakStats(mk([0, 1, 0, 1, 2, 3, 2, 3, 4, 0, 4, 1]));
+  assert.equal(front.backToBack, 33);
+  assert.equal(back.backToBack, 33);
+  assert.equal(front.backToBackTiming, back.backToBackTiming); // provably constant with one sitter per round
+  assert.equal(front.firstBreakBy, 5);  // everyone has sat within the first 5 matches
+  assert.ok(back.firstBreakBy > front.firstBreakBy);
+  // front keeps early runs to the proven minimum (4 matches over 3-in-a-row
+  // inside the first 7); back has twice as many.
+  assert.equal(front.earlyRunPenalty, 4);
+  assert.ok(back.earlyRunPenalty > front.earlyRunPenalty);
 });
 
 test('randomize: sitOutMatches agrees with the draw', () => {

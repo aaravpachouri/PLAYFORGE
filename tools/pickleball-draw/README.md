@@ -44,7 +44,7 @@ every rule before it is shown.
   the same players and rules and ranks them by breaks (shortest run of
   matches in a row first, then fewest back-to-back matches). Tap a draw to
   view it, or "Randomize draw" for a fresh set. Each match shows who sits out.
-  Refusals work exactly as before.
+  The page shows each player's sit-out matches and the arithmetic floor for back-to-backs, so the organiser can see how close a draw is to the best possible. Refusals work exactly as before.
 
 ## Files
 
@@ -60,7 +60,7 @@ every rule before it is shown.
 node --test
 ```
 
-40 tests cover the organiser's stated requirements: exact counts for 5 and 6
+42 tests cover the organiser's stated requirements: exact counts for 5 and 6
 players, never-pair, only-pair-against, break rules, team balance, new players
 paired with strong partners, refusal on conflicting or impossible rules, and
 the WhatsApp output format, the plain-language rule reader, and fast refusal

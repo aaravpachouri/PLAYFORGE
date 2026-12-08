@@ -378,3 +378,75 @@ test('a clash with no provable cause still names the rules in play', () => {
     assert.match(e.message, /built-in rule says a strong pair never plays a new pair/);
   }
 });
+
+// ---- Randomize draw (Anne's request: several valid draws, pick the best breaks) ----
+import { generateOptions, breakStats, sittersOf } from './draw.mjs';
+
+const FIVE = ANNE_6.slice(0, 5);
+
+test('randomize: 5 players, 12 matches gives several distinct, fully valid draws, 9-10 matches each', () => {
+  for (let seed = 1; seed <= 15; seed++) {
+    const opts = generateOptions(FIVE, { matches: 12, seed });
+    assert.ok(opts.length >= 2, 'expected more than one draw to choose from');
+    const sigs = new Set();
+    for (const { draw } of opts) {
+      assert.deepEqual(validateDraw(draw, []), []);
+      assert.equal(draw.counts.reduce((a, b) => a + b, 0), 48);
+      assert.equal(draw.counts.filter((c) => c === 10).length, 3);
+      assert.equal(draw.counts.filter((c) => c === 9).length, 2);
+      sigs.add(JSON.stringify(draw.matches));
+    }
+    assert.equal(sigs.size, opts.length, 'draws must be different from each other');
+  }
+});
+
+test('randomize: draws are ranked best breaks first and the best has no run longer than 4', () => {
+  for (let seed = 1; seed <= 15; seed++) {
+    const opts = generateOptions(FIVE, { matches: 12, seed });
+    for (let i = 1; i < opts.length; i++) {
+      const a = opts[i - 1].stats, b = opts[i].stats;
+      assert.ok(a.longestRun < b.longestRun || (a.longestRun === b.longestRun && a.backToBack <= b.backToBack));
+    }
+    assert.ok(opts[0].stats.longestRun <= 4, `best draw longest run ${opts[0].stats.longestRun}`);
+  }
+});
+
+test('randomize: exactly one player sits out every match with 5 players', () => {
+  const [{ draw }] = generateOptions(FIVE, { matches: 12, seed: 3 });
+  for (const s of sittersOf(draw)) assert.equal(s.length, 1);
+});
+
+test('randomize: breakStats counts runs and back-to-backs correctly', () => {
+  const [{ draw, stats }] = generateOptions(FIVE, { matches: 12, seed: 4 });
+  assert.deepEqual(stats, breakStats(draw));
+  for (const p of stats.perPlayer) assert.equal(p.sitOuts, 12 - draw.counts[stats.perPlayer.indexOf(p)]);
+});
+
+test('randomize: extra rules still hold in every draw offered', () => {
+  const rules = [{ type: 'never-pair', a: 3, b: 4 }, { type: 'max-consecutive', n: 4 }];
+  for (let seed = 1; seed <= 10; seed++) {
+    for (const { draw } of generateOptions(FIVE, { matches: 12, rules, seed })) {
+      assert.deepEqual(validateDraw(draw, rules), []);
+    }
+  }
+});
+
+test('randomize: refusals pass straight through with their reason', () => {
+  assert.throws(() => generateOptions(FIVE, { matches: 12, rules: [{ type: 'max-consecutive', n: 2 }], seed: 1 }), /break after 4 matches/);
+  assert.throws(() => generateOptions(FIVE.slice(0, 3), { matches: 12 }), /at least 4 players/);
+  assert.throws(() => generateOptions(FIVE, { matches: 0 }), DrawError);
+  assert.throws(() => generateOptions(FIVE, { matches: 12, rules: [{ type: 'never-pair', a: 0, b: 9 }] }), DrawError);
+});
+
+test('randomize: 6 players still give exactly 8 each in every option', () => {
+  for (const { draw } of generateOptions(ANNE_6, { matches: 12, rules: ANNE_RULES, seed: 2 })) {
+    assert.deepEqual(draw.counts, [8, 8, 8, 8, 8, 8]);
+    assert.deepEqual(validateDraw(draw, ANNE_RULES), []);
+  }
+});
+
+test('randomize: comes back fast (under 8 seconds)', () => {
+  const t = Date.now();
+  generateOptions(FIVE, { matches: 12, seed: 9 });
+  assert.ok(Date.now() - t < 8000);
+});

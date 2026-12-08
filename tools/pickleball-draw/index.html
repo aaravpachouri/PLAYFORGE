@@ -178,7 +178,7 @@
 </div>
 
 <script type="module">
-import { generateOptions, breakStats, breakSummary, sittersOf, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage } from './draw.mjs';
+import { generateOptions, backToBackFloor, sitOutMatches, breakStats, breakSummary, sittersOf, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage } from './draw.mjs';
 
 const STRONG = 8, NEW = 3;
 const KEY = 'playforge-draw-maker-v3';
@@ -302,8 +302,16 @@ function renderOutput() {
   }
   const bs = document.createElement('div');
   bs.className = 'summary';
-  bs.textContent = breakSummary(stats, lastDraw.players.length, lastDraw.matches.length);
+  const floor = backToBackFloor(lastDraw);
+  bs.textContent = breakSummary(stats, lastDraw.players.length, lastDraw.matches.length) +
+    (lastDraw.players.length > 4 ? ` (the arithmetic floor for this lineup is ${floor})` : '');
   card.appendChild(bs);
+  if (lastDraw.players.length > 4) {
+    const so = document.createElement('div');
+    so.className = 'hint';
+    so.textContent = 'Breaks: ' + sitOutMatches(lastDraw).map((x) => `${x.name} sits ${x.matches.join(', ')}`).join(' · ');
+    card.appendChild(so);
+  }
   for (const m of lastDraw.matches) {
     const div = document.createElement('div');
     div.className = 'match';

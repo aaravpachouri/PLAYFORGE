@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import confetti from 'canvas-confetti';
+import OrganiserTab from './organiser/OrganiserTab';
+import { isOrganiserEmail } from './organiser/access';
 import { buildTrainingWeek, programPhase, type PlannedTrainingSession } from './planEngine';
 import { buildDailyLifeQuests, getCheckinReflection, getQuestAcknowledgement, type QuestCategory } from './questExperience.mjs';
 import {
@@ -19,7 +21,7 @@ type Goal = 'consistency' | 'strength' | 'energy' | 'mobility';
 type Level = 'new' | 'returning' | 'regular';
 type AgeBand = '13-17' | '18-64' | '65+';
 type Environment = 'home' | 'gym' | 'outdoor' | 'mixed';
-type Tab = 'overview' | 'quests' | 'training' | 'nutrition' | 'habits' | 'insights' | 'coach' | 'settings';
+type Tab = 'overview' | 'quests' | 'training' | 'nutrition' | 'habits' | 'insights' | 'coach' | 'settings' | 'organiser';
 type ActivityType = 'Walking' | 'Strength' | 'Cycling' | 'Sport' | 'Dance' | 'Yoga & mobility' | 'Other';
 type QuestMission = { id: string; category: QuestCategory; title: string; description: string; duration: number; type: string; icon: string; xp: number; tag: string; activity: ActivityType; subtitle: string };
 type CachedQuestPlan = { signature: string; quests: QuestMission[]; source: 'ai' };
@@ -301,7 +303,9 @@ const MOTIVATION_FLASHCARDS = [
   { topic: 'REFLECTION', front: 'What made showing up easier today?', back: 'Notice the timing, environment or support that helped, and keep what worked.' },
 ] as const;
 
-function App() {
+function App({ email }: { email?: string | null } = {}) {
+  const [isOrganiser, setIsOrganiser] = useState(false);
+  useEffect(() => { let live = true; void isOrganiserEmail(email).then(ok => { if (live) setIsOrganiser(ok); }); return () => { live = false; }; }, [email]);
   const [stored, setStored] = useState<StoredState>(() => { const existing = readState(); return existing ? { ...existing, trainingProgram: existing.trainingProgram || { startDate: todayKey(), generation: 0 } } : { logs: {}, experiments: [], customHabits: [], demo: false, onboardingDone: false, trainingProgram: { startDate: todayKey(), generation: 0 } }; });
   const [nutritionPlanLoading, setNutritionPlanLoading] = useState(false);
   const [nutritionPlanError, setNutritionPlanError] = useState('');
@@ -690,6 +694,7 @@ function App() {
     { id: 'habits', label: 'Check-in', sub: 'Mood, energy & routines', icon: ClipboardCheck },
     { id: 'insights', label: 'Progress', sub: 'Your journey so far', icon: BarChart3 },
     { id: 'coach', label: 'Coach', sub: 'Ask for guidance', icon: Bot },
+    ...(isOrganiser ? [{ id: 'organiser' as Tab, label: 'Organiser', sub: 'Draw maker for sessions', icon: Users }] : []),
   ];
 
   return <div className="app-shell">
@@ -727,6 +732,7 @@ function App() {
         {tab === 'habits' && <HabitLab log={log} customHabits={stored.customHabits || []} onAddCustomHabit={addCustomHabit} onUpdate={updateToday} onToggleHabit={toggleHabit} />}
         {tab === 'insights' && <Insights profile={profile} customHabits={stored.customHabits || []} logs={allLogs} weekLogs={weekLogs} weekMinutes={weekMinutes} weekSessions={weekSessions} activeDays={activeDays} totalQuestDone={totalQuestDone} totalHabits={totalHabits} habitTotal={habitTotal} />}
         {tab === 'coach' && <CoachNexus profile={profile} messages={coachMessages} isSending={coachSending} error={coachError} aiHealth={aiHealth} includePersonalContext={coachUsePersonalContext} onIncludePersonalContext={setCoachUsePersonalContext} onRefreshAI={refreshAIStatus} onClearChat={clearCoachChat} onAsk={askCoach} />}
+        {tab === 'organiser' && isOrganiser && <OrganiserTab />}
         {tab === 'settings' && <Settings profile={profile} demo={stored.demo} draft={settingsDraft || profile} setDraft={setSettingsDraft} aiHealth={aiHealth} onRefreshAI={refreshAIStatus} onSave={() => saveProfile(settingsDraft || profile)} onExportJSON={exportData} onExportCSV={exportCSV} onDemo={loadDemo} onReset={() => setShowReset(true)} />}
       </motion.div></AnimatePresence>
       <footer className="footer"><span>PLAYFORGE <b>·</b> YOUR LIFE, LEVELED UP</span><span><ShieldCheck size={13}/> Private by design <i/> Built for progress, not perfection.</span></footer>

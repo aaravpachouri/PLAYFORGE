@@ -4,179 +4,127 @@ import { generateOptions, backToBackFloor, breakStats, breakSummary, sittersOf, 
 
 export const DRAW_MAKER_CSS = `
   :host {
-    --bg: #0b0b14;
-    --card: #15152a;
-    --card2: #1c1c38;
-    --ink: #eceaff;
-    --dim: #9b96c4;
-    --violet: #8b5cf6;
-    --cyan: #22d3ee;
-    --good: #34d399;
-    --bad: #fb7185;
-    --line: #2c2c52;
+    --bg: #0b0b14; --card: rgba(21,21,42,.72); --card2: rgba(255,255,255,.045);
+    --ink: #eceaff; --dim: #9b96c4; --violet: #8b5cf6; --cyan: #22d3ee;
+    --good: #34d399; --bad: #fb7185; --line: rgba(255,255,255,.09);
+    display: block;
   }
   * { box-sizing: border-box; }
-  :host { display: block; }
-  .pf-org {
-    margin: 0;
-    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background: radial-gradient(1200px 600px at 50% -10%, #221a4d 0%, var(--bg) 55%);
-    color: var(--ink);
-    min-height: 100vh;
-    border-radius: 18px;
-  }
-  .wrap { max-width: 560px; margin: 0 auto; padding: 20px 16px 60px; }
-  header { text-align: center; margin: 10px 0 22px; }
-  .logo { font-size: 13px; letter-spacing: 3px; color: var(--cyan); font-weight: 700; }
-  h1 { font-size: 26px; margin: 6px 0 4px; }
+  .pf-org { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 8px 4px 48px; }
+  header { margin: 4px 0 22px; }
+  .logo { font-size: 11px; letter-spacing: .22em; color: var(--cyan); font-weight: 800; }
+  h1 { font-size: 30px; margin: 8px 0 6px; letter-spacing: -.01em; }
   .sub { color: var(--dim); font-size: 14px; margin: 0; }
+  .grid { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  @media (min-width: 880px) { .grid { grid-template-columns: 380px minmax(0, 1fr); } .col-setup { position: sticky; top: 12px; } }
   .card {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 16px;
-    margin-bottom: 14px;
+    background: var(--card); border: 1px solid var(--line); border-radius: 18px;
+    padding: 18px; margin-bottom: 14px; backdrop-filter: blur(6px);
   }
-  .card h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--dim); margin: 0 0 12px; }
+  .card h2 { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .14em; color: var(--dim); margin: 0 0 14px; }
+  .col-setup, .col-out { min-width: 0; }
   .row { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
   input[type=text], input[type=number], select {
-    background: var(--card2);
-    border: 1px solid var(--line);
-    color: var(--ink);
-    border-radius: 10px;
-    padding: 10px 12px;
-    font-size: 15px;
-    width: 100%;
-    outline: none;
+    background: var(--card2); border: 1px solid var(--line); color: var(--ink);
+    border-radius: 12px; padding: 11px 13px; font-size: 15px; width: 100%; outline: none;
   }
-  input:focus, select:focus { border-color: var(--violet); }
-  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; flex-shrink: 0; }
-  .seg button {
-    background: var(--card2); color: var(--dim); border: 0; padding: 10px 14px;
-    font-size: 13px; cursor: pointer; font-weight: 600;
-  }
+  input:focus, select:focus, textarea:focus { border-color: var(--violet); box-shadow: 0 0 0 3px rgba(139,92,246,.18); }
+  .seg { display: flex; background: var(--card2); border: 1px solid var(--line); border-radius: 12px; padding: 3px; flex-shrink: 0; gap: 2px; }
+  .seg button { background: transparent; color: var(--dim); border: 0; padding: 8px 12px; font-size: 13px; cursor: pointer; font-weight: 600; border-radius: 9px; }
   .seg button.on-strong { background: var(--violet); color: #fff; }
   .seg button.on-new { background: var(--cyan); color: #06202a; }
-  .icon-btn {
-    background: var(--card2); border: 1px solid var(--line); color: var(--dim);
-    border-radius: 10px; width: 40px; height: 42px; font-size: 18px; cursor: pointer; flex-shrink: 0;
-  }
+  .icon-btn { background: transparent; border: 0; color: var(--dim); width: 32px; height: 40px; font-size: 20px; cursor: pointer; flex-shrink: 0; border-radius: 10px; }
   .icon-btn:hover { color: var(--bad); }
-  .add-btn {
-    background: transparent; border: 1px dashed var(--line); color: var(--dim);
-    border-radius: 10px; padding: 10px; width: 100%; font-size: 14px; cursor: pointer;
-  }
+  .add-btn { background: transparent; border: 1px dashed rgba(255,255,255,.16); color: var(--dim); border-radius: 12px; padding: 10px; width: 100%; font-size: 14px; cursor: pointer; }
   .add-btn:hover { color: var(--cyan); border-color: var(--cyan); }
-  .rule {
-    background: var(--card2); border: 1px solid var(--line); border-radius: 10px;
-    padding: 10px 12px; margin-bottom: 8px; display: flex; justify-content: space-between;
-    align-items: center; gap: 8px; font-size: 14px;
-  }
-  .rule span { flex: 1; }
-  .rule button { background: none; border: none; color: var(--dim); font-size: 16px; cursor: pointer; }
-  .rule button:hover { color: var(--bad); }
-  .rule-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-  .rule-form .full { grid-column: 1 / -1; }
   .cta {
-    background: linear-gradient(90deg, var(--violet), var(--cyan));
-    color: #fff; border: 0; border-radius: 12px; padding: 14px;
-    font-size: 16px; font-weight: 700; width: 100%; cursor: pointer;
-    box-shadow: 0 6px 24px rgba(139, 92, 246, 0.35);
+    background: linear-gradient(90deg, var(--violet), var(--cyan)); color: #fff; border: 0; border-radius: 14px;
+    padding: 15px; font-size: 16px; font-weight: 700; width: 100%; cursor: pointer; box-shadow: 0 8px 28px rgba(139,92,246,.32);
   }
   .cta:active { transform: translateY(1px); }
-  .ghost {
-    background: var(--card2); border: 1px solid var(--line); color: var(--ink);
-    border-radius: 12px; padding: 12px; font-size: 15px; font-weight: 600;
-    width: 100%; cursor: pointer;
-  }
-  .match {
-    display: flex; align-items: baseline; gap: 10px; padding: 9px 4px;
-    border-bottom: 1px solid var(--line); font-size: 15px;
-  }
-  .match:last-child { border-bottom: 0; }
-  .match .num { color: var(--dim); width: 22px; flex-shrink: 0; }
-  .match .vs { color: var(--violet); font-weight: 700; padding: 0 4px; }
-  .counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-  .chip {
-    background: var(--card2); border: 1px solid var(--line); border-radius: 999px;
-    padding: 4px 12px; font-size: 13px; color: var(--dim);
-  }
-  .chip b { color: var(--ink); }
-  .ok { color: var(--good); font-size: 14px; margin-top: 12px; }
-  .err {
-    background: rgba(251, 113, 133, 0.1); border: 1px solid var(--bad);
-    color: var(--bad); border-radius: 10px; padding: 12px; font-size: 14px; margin-top: 12px;
-  }
-  .btnrow { display: flex; gap: 8px; margin-top: 12px; }
-  .foot { text-align: center; color: var(--dim); font-size: 12px; margin-top: 24px; }
-  .hint { color: var(--dim); font-size: 13px; margin: 4px 0 0; }
-  .copied { color: var(--good); }
-  textarea {
-    background: var(--card2); border: 1px solid var(--line); color: var(--ink);
-    border-radius: 10px; padding: 10px 12px; font-size: 15px; width: 100%; outline: none;
-    font-family: inherit; resize: vertical; line-height: 1.5;
-  }
-  textarea:focus { border-color: var(--violet); }
+  .ghost { background: var(--card2); border: 1px solid var(--line); color: var(--ink); border-radius: 14px; padding: 13px 16px; font-size: 14px; font-weight: 600; width: 100%; cursor: pointer; }
+  .ghost:hover { border-color: var(--violet); }
+  .hint { color: var(--dim); font-size: 12.5px; margin: 6px 0 0; line-height: 1.5; }
+  textarea { background: var(--card2); border: 1px solid var(--line); color: var(--ink); border-radius: 12px; padding: 10px 13px; font-size: 14px; width: 100%; outline: none; font-family: inherit; resize: vertical; line-height: 1.5; }
   .u-ok, .u-bad { font-size: 13px; margin-top: 6px; }
-  .u-ok { color: var(--good); }
-  .u-bad { color: var(--bad); }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-  .chips button {
-    background: var(--card2); border: 1px dashed var(--line); color: var(--dim);
-    border-radius: 999px; padding: 5px 12px; font-size: 12px; cursor: pointer;
-  }
+  .u-ok { color: var(--good); } .u-bad { color: var(--bad); }
+  .chips { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex-shrink: 0; background: var(--card2); border: 1px solid var(--line); color: var(--dim); border-radius: 999px; padding: 6px 12px; font-size: 12px; cursor: pointer; white-space: nowrap; }
   .chips button:hover { color: var(--cyan); border-color: var(--cyan); }
-  .summary { color: var(--dim); font-size: 13px; margin: 4px 0 10px; }
+  .fair { margin-bottom: 14px; padding: 0 4px; }
+  .fair summary { cursor: pointer; color: var(--good); font-size: 13px; font-weight: 600; padding: 4px 0; list-style: none; }
+  .fair summary::-webkit-details-marker { display: none; }
+  .fair summary::after { content: ' ▾'; color: var(--dim); }
+  .fair[open] summary::after { content: ' ▴'; }
+  .fair .u-ok { color: var(--dim); font-size: 12.5px; }
+  .col-out .card { padding: 20px; }
+  .col-out h2 { font-size: 15px; letter-spacing: 0; text-transform: none; color: var(--ink); font-weight: 700; margin-bottom: 10px; }
+  .summary { color: var(--dim); font-size: 12.5px; margin: 2px 0 12px; line-height: 1.5; }
+  .match { display: flex; align-items: flex-start; gap: 12px; padding: 11px 2px; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.4; }
+  .match:last-child { border-bottom: 0; }
+  .match .num { color: var(--violet); font-weight: 700; width: 22px; flex-shrink: 0; font-size: 13px; padding-top: 2px; }
+  .match .vs { color: var(--dim); font-size: 12px; padding: 0 6px; }
+  .match .hint { display: block; margin: 1px 0 0; font-size: 12px; opacity: .8; }
+  .counts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+  .chip { background: var(--card2); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 13px; color: var(--dim); }
+  .chip b { color: var(--ink); }
+  .ok { color: var(--good); font-size: 13px; margin-top: 14px; }
+  .err { background: rgba(251,113,133,.1); border: 1px solid var(--bad); color: var(--bad); border-radius: 12px; padding: 12px; font-size: 14px; margin-top: 12px; }
+  .btnrow { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 16px; }
+  .btnrow .ghost { width: auto; }
+  .foot { text-align: center; color: var(--dim); font-size: 12px; margin-top: 18px; opacity: .7; }
 `;
 
 export const DRAW_MAKER_HTML = `<div class="pf-org"><div class="wrap">
   <header>
-    <div class="logo">PLAYFORGE</div>
-    <h1>Doubles Draw Maker</h1>
-    <p class="sub">Set your players and rules. Get a correct draw every time.</p>
+    <div class="logo">ORGANISER</div>
+    <h1>Doubles draw</h1>
+    <p class="sub">Add your players, pick strong or new, and generate. Counts and rules are checked, not guessed.</p>
   </header>
 
-  <div class="card">
-    <h2>Players on the court</h2>
-    <div id="players"></div>
-    <button class="add-btn" id="addPlayer">+ Add player</button>
-    <p class="hint">Mark strong and new players so teams stay balanced and new players get matches alongside strong partners.</p>
-  </div>
+  <div class="grid">
+    <div class="col-setup">
+      <div class="card">
+        <h2>Players</h2>
+        <div id="players"></div>
+        <button class="add-btn" id="addPlayer">+ Add player</button>
+        <p class="hint">Strong and new players are balanced, and new players play alongside strong partners.</p>
+      </div>
 
-  <div class="card">
-    <h2>Session</h2>
-    <div class="row">
-      <input type="text" id="title" value="BPC Doubles" aria-label="Session title" />
-      <input type="number" id="matchCount" value="12" min="1" max="12" style="width:90px; flex-shrink:0" aria-label="Matches" />
+      <div class="card">
+        <h2>Session</h2>
+        <div class="row">
+          <input type="text" id="title" value="BPC Doubles" aria-label="Session title" />
+          <input type="number" id="matchCount" value="12" min="1" max="12" style="width:84px; flex-shrink:0" aria-label="Matches" />
+        </div>
+        <p class="hint" id="planline">Matches on the court (max 12).</p>
+      </div>
+
+      <div class="card">
+        <h2>Extra rules <span style="text-transform:none;letter-spacing:0;font-weight:500">(only if you have any)</span></h2>
+        <textarea id="rulesText" rows="3" spellcheck="false" aria-label="Rules, one per line" placeholder="One per line, e.g. Harsh and Rashmi never pair up"></textarea>
+        <div id="understood"></div>
+        <div class="chips" id="examples"></div>
+      </div>
+
+      <details class="fair">
+        <summary>Fairness is built in</summary>
+        <div class="u-ok">Every player gets an exact, fair number of matches</div>
+        <div class="u-ok">New players get the extra matches, alongside strong partners</div>
+        <div class="u-ok">A strong pair never plays a new pair</div>
+        <div class="u-ok">Teams are otherwise balanced, and partners rotate</div>
+      </details>
+
+      <button class="cta" id="generate">Generate draw</button>
     </div>
-    <p class="hint" id="planline">Matches on the court (max 12).</p>
+
+    <div class="col-out">
+      <div id="output"></div>
+    </div>
   </div>
-
-  <div class="card">
-    <h2>Always enforced (nothing to type)</h2>
-    <div class="u-ok">✓ Every player gets an exact, fair number of matches</div>
-    <div class="u-ok">✓ New players get the extra matches, and play alongside strong partners</div>
-    <div class="u-ok">✓ A strong pair never plays a new pair (no unfair draws)</div>
-    <div class="u-ok">✓ Teams are otherwise balanced, and partners rotate</div>
-    <p class="hint">These are built in. Only add rules below that are special to this session.</p>
-  </div>
-
-  <div class="card">
-    <h2>Extra rules for this session</h2>
-    <textarea id="rulesText" rows="5" spellcheck="false" aria-label="Rules, one per line" placeholder="Only if you have any. One per line, e.g. Harsh and Rashmi never pair up"></textarea>
-    <div id="understood"></div>
-    <p class="hint">Type rules in plain words, one per line. Every rule is checked back to you below, and a rule the tool can't read stops the draw instead of being skipped.</p>
-    <div class="chips" id="examples"></div>
-  </div>
-
-  <button class="cta" id="generate">Generate draw</button>
-
-  <div id="output"></div>
-
-  <p class="foot">Built by PLAYFORGE for organisers like BPC · counts and rules are checked, not guessed</p>
-</div>
-
-</div>`;
+</div></div>`;
 
 export function mountDrawMaker(root) {
 

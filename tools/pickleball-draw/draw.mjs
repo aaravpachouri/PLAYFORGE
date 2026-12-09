@@ -131,10 +131,10 @@ export function playTargets(nPlayers, nMatches, rng, levels) {
 // ---- schedule search ----------------------------------------------------
 // Randomised backtracking over rounds. Each round: choose who sits (fixed sit
 // counts, forced breaks), then choose the fairest legal team split.
-function search(players, nMatches, rules, norm, rng, nodeBudget) {
+function search(players, nMatches, rules, norm, rng, nodeBudget, extrasToStrong = false) {
   const n = players.length;
   const sitPerRound = n - 4;
-  const targets = playTargets(n, nMatches, rng, players.map((p) => p.level));
+  const targets = playTargets(n, nMatches, rng, players.map((p) => (extrasToStrong ? -p.level : p.level)));
   const sitsLeft = targets.map((t) => nMatches - t);
   const runLen = new Array(n).fill(0);
   const maxRun = sitPerRound > 0 ? norm.maxConsecutive : null;
@@ -485,14 +485,25 @@ export function generateDraw(players, options = {}) {
   // matches); then the draw is rebuilt with repeats kept as low as the search
   // can manage, and the page says so.
   let best = null;
-  for (const noRepeats of options.skipUnique || !options.uniqueFirst ? [false] : [true, false]) {
+  // Phases, in order: (1) unique, extra matches to the newest players (the
+  // default); (2) unique, extra matches to the strongest instead, tried only
+  // when the lineup splits the extras unevenly (5 players x 12 matches) because
+  // some lineups have no unique draw when the new players get the extras (3
+  // strong + 2 new: each strong player who sits 3 times needs 3 distinct
+  // matches but has only 2 legal ones); (3) repeats kept as low as possible.
+  const unevenExtras = (4 * nMatches) % n !== 0;
+  const phases = options.skipUnique || !options.uniqueFirst
+    ? [{ noRepeats: false, strong: false }]
+    : [{ noRepeats: true, strong: false }, ...(unevenExtras ? [{ noRepeats: true, strong: true }] : []), { noRepeats: false, strong: false }];
+  let extrasToStrong = false;
+  for (const { noRepeats, strong } of phases) {
     norm.noRepeats = noRepeats;
     let lastGain = 0, failures = 0;
     const started = Date.now();
     const phaseBudget = noRepeats ? Math.floor(budgetMs * 0.3) : budgetMs;
     for (let attempt = 0; attempt < restarts; attempt++) {
       const rng = mulberry32(baseSeed + attempt * 7919);
-      const got = search(players, nMatches, options.rules || [], norm, rng, noRepeats ? 6000 : 20000);
+      const got = search(players, nMatches, options.rules || [], norm, rng, noRepeats ? 6000 : 20000, strong);
       if (got) {
         if (!best || got.softScore > best.softScore) { best = got; lastGain = attempt; }
       } else failures++;
@@ -500,7 +511,7 @@ export function generateDraw(players, options = {}) {
       if (Date.now() - started > phaseBudget) break;
       if (!best && failures >= (noRepeats ? 8 : 25)) break;
     }
-    if (best) break;
+    if (best) { extrasToStrong = strong; break; }
   }
   norm.noRepeats = false;
   const uniqueFailed = options.uniqueFirst && !options.skipUnique && best && repeatedMatches({ matches: best.rounds.map(({ four, split }) => ({ teamA: [four[split[0][0]], four[split[0][1]]], teamB: [four[split[1][0]], four[split[1][1]]] })) }) > 0;
@@ -526,6 +537,7 @@ export function generateDraw(players, options = {}) {
     matches, counts, targets: best.targets, players,
     fundamental: { noSteamroll: true, strongCount, newCount },
     uniqueFailed,
+    extrasToStrong,
   };
   // Last line of defence: never hand over a draw that fails its own check.
   const problems = validateDraw(result, options.rules || []);
@@ -754,11 +766,45 @@ export function repeatedMatches(draw) {
   return n;
 }
 
-// One plain line when a draw cannot be all-unique for this lineup; '' otherwise.
+// Fewest repeats any 5-player draw must have under the built-in rule (a strong
+// pair never plays a new pair). With 5 players every match has exactly one
+// sitter, and the match is that sitter plus one of the 3 ways to split the
+// other four. So a player who sits s times needs s distinct splits; if only
+// a of the 3 are legal (the other two sides being SS vs NN), at least s - a of
+// that sitter's matches repeat. Summed over sitters this is a proved lower
+// bound (more rules only raise it). Returns null for other lineup sizes.
+export function minRepeatsFiveBound(draw) {
+  const n = draw.players.length, m = draw.matches.length;
+  if (n !== 5) return null;
+  const S = (i) => draw.players[i].level >= 6, N = (i) => draw.players[i].level <= 4;
+  let bound = 0;
+  for (let s = 0; s < 5; s++) {
+    const f = [0, 1, 2, 3, 4].filter((i) => i !== s);
+    let legal = 0;
+    for (const [[a, b], [c, d]] of SPLITS) {
+      const k = (x, y) => (S(f[x]) && S(f[y]) ? 'S' : N(f[x]) && N(f[y]) ? 'N' : '');
+      const k1 = k(a, b), k2 = k(c, d);
+      if (!((k1 === 'S' && k2 === 'N') || (k1 === 'N' && k2 === 'S'))) legal++;
+    }
+    bound += Math.max(0, (m - draw.counts[s]) - legal);
+  }
+  return bound;
+}
+
+// Notes shown under a finished draw; '' when there is nothing to say.
 export function repeatNote(draw) {
   const r = repeatedMatches(draw);
-  if (!r) return '';
-  return `${r} match${r === 1 ? '' : 'es'} repeat an earlier one. All ${draw.matches.length} unique was not possible with these players and rules; this is the fewest repeats the search found.`;
+  if (!r) {
+    return draw.extrasToStrong
+      ? 'Every match is different. To make that possible with these players, the strong players got the extra match each, not the new players.'
+      : '';
+  }
+  const bound = minRepeatsFiveBound(draw);
+  const plural = `${r} match${r === 1 ? '' : 'es'} repeat an earlier one`;
+  if (bound != null && r === bound) {
+    return `${plural}. With this mix of strong and new players, that is the fewest possible: a strong pair never plays a new pair, so some players have fewer different matches than they sit out.`;
+  }
+  return `${plural}. All ${draw.matches.length} unique was not possible with these players and rules; this is the fewest repeats the search found.`;
 }
 
 const drawSignature = (d) => d.matches.map((m) => [m.teamA.slice().sort().join('-'), m.teamB.slice().sort().join('-')].sort().join('v')).join('|');

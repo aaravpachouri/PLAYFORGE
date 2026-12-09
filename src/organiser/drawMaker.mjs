@@ -1,6 +1,6 @@
 // Organiser draw maker: the same tool as tools/pickleball-draw/index.html,
 // mounted inside a shadow root so its styles and the app's styles never mix.
-import { generateOptions, backToBackFloor, breakStats, breakSummary, sittersOf, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage } from '../../tools/pickleball-draw/draw.mjs';
+import { generateOptions, backToBackFloor, breakStats, breakSummary, sittersOf, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage, repeatNote } from '../../tools/pickleball-draw/draw.mjs';
 
 export const DRAW_MAKER_CSS = `
   :host {
@@ -251,6 +251,7 @@ export function mountDrawMaker(root) {
     const bs = document.createElement('div');
     bs.className = 'summary';
     bs.textContent = breakSummary(stats, lastDraw.players.length, lastDraw.matches.length, backToBackFloor(lastDraw));
+    { const rn = repeatNote(lastDraw); if (rn) bs.textContent += ' · ' + rn; }
     card.appendChild(bs);
     for (const m of lastDraw.matches) {
       const div = document.createElement('div');

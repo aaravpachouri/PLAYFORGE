@@ -178,7 +178,7 @@
 </div>
 
 <script type="module">
-import { generateOptions, backToBackFloor, breakStats, breakSummary, sittersOf, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage } from './draw.mjs';
+import { generateOptions, backToBackFloor, breakStats, breakSummary, sittersOf, validateDraw, formatForWhatsApp, parseRules, describeRule, DrawError, checkedMessage, repeatNote } from './draw.mjs';
 
 const STRONG = 8, NEW = 3;
 const KEY = 'playforge-draw-maker-v3';
@@ -303,6 +303,7 @@ function renderOutput() {
   const bs = document.createElement('div');
   bs.className = 'summary';
   bs.textContent = breakSummary(stats, lastDraw.players.length, lastDraw.matches.length, backToBackFloor(lastDraw));
+  { const rn = repeatNote(lastDraw); if (rn) bs.textContent += ' · ' + rn; }
   card.appendChild(bs);
   for (const m of lastDraw.matches) {
     const div = document.createElement('div');

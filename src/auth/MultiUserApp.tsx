@@ -387,7 +387,7 @@ function AuthShell() {
 
   if (legacyData !== null) return <div style={screen}><div style={panel}><Brand/><div style={eyebrow}>FIRST-TIME CLOUD SETUP</div><h1>Bring your existing progress?</h1><p>We found a save in this browser. Import it into this account, or start fresh. The import is a one-time copy; it will not overwrite another account.</p><button style={primary} disabled={busy} onClick={()=>void chooseLegacy(true)}>Import this browser's progress</button><button style={secondary} disabled={busy} onClick={()=>void chooseLegacy(false)}>Start with a fresh profile</button>{error&&<p style={danger}>{error}</p>}</div></div>;
 
-  return <><div style={accountBar}><span><i style={{...dot,background:syncState==='error'?'#fb7185':syncState==='syncing'?'#fbbf24':'#4ade80'}}/> {syncState==='syncing'?'Syncing…':syncState==='error'?'Sync issue':'Cloud synced'} · {session.user.email}</span><button style={signOutButton} onClick={()=>void signOut()}>Sign out</button></div>{error&&<div style={errorBar}>Cloud sync needs attention: {error}</div>}<App/></>;
+  return <><div style={accountBar}><span><i style={{...dot,background:syncState==='error'?'#fb7185':syncState==='syncing'?'#fbbf24':'#4ade80'}}/> {syncState==='syncing'?'Syncing…':syncState==='error'?'Sync issue':'Cloud synced'} · {session.user.email}</span><button style={signOutButton} onClick={()=>void signOut()}>Sign out</button></div>{error&&<div style={errorBar}>Cloud sync needs attention: {error}</div>}<App email={session.user.email}/></>;
 }
 
 function Brand(){return <div style={{fontSize:13,fontWeight:900,letterSpacing:'.24em',color:'#b9a5ff',marginBottom:24}}>PLAYFORGE <span style={{color:'#77758e'}}>/ PLAYER ID</span></div>}

@@ -525,3 +525,27 @@ test('randomize: sitOutMatches agrees with the draw', () => {
   const so = sitOutMatches(draw);
   so.forEach((x, i) => assert.equal(x.matches.length, 12 - draw.counts[i]));
 });
+
+// ---- every match unique (Anne: repeated matches in the draw) ----
+import { repeatedMatches, repeatNote } from './draw.mjs';
+
+test('unique matches: no repeated match when the lineup allows it (5 and 6 players, 12 matches)', () => {
+  const lineups = [[8,8,8,8,3],[8,8,3,3,3],[8,8,8,8,8],[3,3,3,3,3],[8,8,8,8,3,3],[8,8,8,3,3,3]];
+  for (const lv of lineups) {
+    const players = lv.map((level, i) => ({ name: 'P' + i, level }));
+    for (let seed = 1; seed <= 4; seed++) {
+      for (const { draw } of generateOptions(players, { matches: 12, seed })) {
+        assert.equal(repeatedMatches(draw), 0, `repeat in ${lv.join()}`);
+        assert.equal(repeatNote(draw), '');
+      }
+    }
+  }
+});
+
+test('unique matches: 3 strong + 2 new cannot be all-unique, repeats are minimal and stated', () => {
+  const players = [8,8,8,3,3].map((level, i) => ({ name: 'P' + i, level }));
+  const opts = generateOptions(players, { matches: 12, seed: 7 });
+  assert.equal(repeatedMatches(opts[0].draw), 2);
+  assert.match(repeatNote(opts[0].draw), /2 matches repeat/);
+  assert.deepEqual(validateDraw(opts[0].draw, []), []);
+});

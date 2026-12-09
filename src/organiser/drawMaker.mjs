@@ -112,7 +112,7 @@ export const DRAW_MAKER_HTML = `<div class="pf-org"><div class="wrap">
       <details class="fair">
         <summary>Fairness is built in</summary>
         <div class="u-ok">Every player gets an exact, fair number of matches</div>
-        <div class="u-ok">New players get the extra matches, alongside strong partners</div>
+        <div class="u-ok">New players get the extra matches where it keeps every match different, alongside strong partners</div>
         <div class="u-ok">A strong pair never plays a new pair</div>
         <div class="u-ok">Teams are otherwise balanced, and partners rotate</div>
       </details>

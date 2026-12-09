@@ -10,3 +10,5 @@ export const formatForWhatsApp: (draw: any, title?: string) => string;
 export const parseRules: (text: string, players: any) => { rules: any[]; errors: string[] };
 export const describeRule: (rule: any, players: any) => string;
 export const checkedMessage: (n: number) => string;
+export const repeatedMatches: (draw: any) => number;
+export const repeatNote: (draw: any) => string;

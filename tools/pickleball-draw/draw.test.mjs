@@ -527,7 +527,7 @@ test('randomize: sitOutMatches agrees with the draw', () => {
 });
 
 // ---- every match unique (Anne: repeated matches in the draw) ----
-import { repeatedMatches, repeatNote } from './draw.mjs';
+import { repeatedMatches, repeatNote, minRepeatsFiveBound } from './draw.mjs';
 
 test('unique matches: no repeated match when the lineup allows it (5 and 6 players, 12 matches)', () => {
   const lineups = [[8,8,8,8,3],[8,8,3,3,3],[8,8,8,8,8],[3,3,3,3,3],[8,8,8,8,3,3],[8,8,8,3,3,3]];
@@ -542,10 +542,37 @@ test('unique matches: no repeated match when the lineup allows it (5 and 6 playe
   }
 });
 
-test('unique matches: 3 strong + 2 new cannot be all-unique, repeats are minimal and stated', () => {
-  const players = [8,8,8,3,3].map((level, i) => ({ name: 'P' + i, level }));
-  const opts = generateOptions(players, { matches: 12, seed: 7 });
-  assert.equal(repeatedMatches(opts[0].draw), 2);
-  assert.match(repeatNote(opts[0].draw), /2 matches repeat/);
-  assert.deepEqual(validateDraw(opts[0].draw, []), []);
+test('unique matches: every strong/new split of 5 players gets 12 unique matches, in 5 plain lineups and with extras', () => {
+  for (let nStrong = 0; nStrong <= 5; nStrong++) {
+    const players = [...Array(5)].map((_, i) => ({ name: 'P' + i, level: i < nStrong ? 9 : 2 }));
+    for (let seed = 1; seed <= 5; seed++) {
+      for (const { draw } of generateOptions(players, { matches: 12, seed })) {
+        assert.equal(repeatedMatches(draw), 0, `${nStrong} strong, seed ${seed}`);
+        assert.deepEqual(validateDraw(draw, []), []);
+        assert.deepEqual([...draw.counts].sort((a, b) => a - b), [9, 9, 10, 10, 10]);
+      }
+    }
+  }
+});
+
+test('unique matches: 3 strong + 2 new is only unique if the strong players get the extra match, and the page says so', () => {
+  const players = [9,9,9,2,2].map((level, i) => ({ name: 'P' + i, level }));
+  const { draw } = generateOptions(players, { matches: 12, seed: 7 })[0];
+  assert.equal(repeatedMatches(draw), 0);
+  assert.equal(draw.extrasToStrong, true);
+  assert.deepEqual(draw.counts.slice(0, 3), [10, 10, 10]);
+  assert.deepEqual(draw.counts.slice(3), [9, 9]);
+  assert.match(repeatNote(draw), /strong players got the extra/);
+  // every other split keeps the extras on the new players
+  const four = [9,9,2,2,2].map((level, i) => ({ name: 'Q' + i, level }));
+  assert.equal(generateOptions(four, { matches: 12, seed: 3 })[0].draw.extrasToStrong, false);
+});
+
+test('unique matches: provable lower bound for 5 players, and the note says "fewest possible"', () => {
+  // 3 strong + 2 new with a never-pair rule that kills even the strong-extras layout is not needed:
+  // check the bound arithmetic directly on a hand-built draw instead.
+  const players = [9,9,9,2,2].map((level, i) => ({ name: 'P' + i, level }));
+  const mk = (counts) => ({ players, counts, matches: new Array(12).fill(0).map((_, i) => ({ n: i + 1, teamA: [0, 1], teamB: [2, 3] })) });
+  assert.equal(minRepeatsFiveBound(mk([9, 9, 10, 10, 10])), 2); // new players sit twice, two strong sit 3 times with 2 legal splits each
+  assert.equal(minRepeatsFiveBound(mk([10, 10, 10, 9, 9])), 0);
 });

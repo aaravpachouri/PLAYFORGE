@@ -169,6 +169,13 @@ function search(players, nMatches, rules, norm, rng, nodeBudget) {
     return s;
   }
 
+  // True when this exact match (same two teams) is already in the draw.
+  function matchupRepeated(four, split) {
+    const [t1, t2] = split;
+    const ka = pairKey(four[t1[0]], four[t1[1]]), kb = pairKey(four[t2[0]], four[t2[1]]);
+    return (matchupCount.get(Math.min(ka, kb) * 1e6 + Math.max(ka, kb)) || 0) > 0;
+  }
+
   function applySplit(four, split, sign) {
     const [t1, t2] = split;
     const A = [four[t1[0]], four[t1[1]]];
@@ -225,6 +232,7 @@ function search(players, nMatches, rules, norm, rng, nodeBudget) {
       let best = null, bestS = -Infinity;
       for (const split of SPLITS) {
         if (splitViolatesRules(four, split, norm)) continue;
+        if (norm.noRepeats && matchupRepeated(four, split)) continue;
         const s = roundScore(four, split);
         if (s > bestS) { bestS = s; best = split; }
       }
@@ -300,6 +308,7 @@ function tryQuickDraw(players, options, rules, timeMs) {
       restarts: 40,
       timeMs,
       diagnose: false,
+      skipUnique: true,
       seed: (options.seed ?? 1) * 31 + 17,
     });
     return validateDraw(d, rules).length === 0 ? d : null;
@@ -470,18 +479,31 @@ export function generateDraw(players, options = {}) {
   const budgetMs = options.timeMs ?? 1200;
   const restarts = options.restarts ?? 250;
   const baseSeed = options.seed ?? Math.floor(Math.random() * 2 ** 31);
-  let best = null, lastGain = 0, failures = 0;
-  const started = Date.now();
-  for (let attempt = 0; attempt < restarts; attempt++) {
-    const rng = mulberry32(baseSeed + attempt * 7919);
-    const got = search(players, nMatches, options.rules || [], norm, rng, 20000);
-    if (got) {
-      if (!best || got.softScore > best.softScore) { best = got; lastGain = attempt; }
-    } else failures++;
-    if (best && attempt - lastGain >= 120) break;
-    if (Date.now() - started > budgetMs) break;
-    if (!best && failures >= 25) break;
+  // Every match should be unique (no two matches with the same teams). That is
+  // tried first as a hard rule. Some lineups cannot do it (for example 3 strong
+  // + 2 new players under the never-strong-vs-new rule has too few distinct
+  // matches); then the draw is rebuilt with repeats kept as low as the search
+  // can manage, and the page says so.
+  let best = null;
+  for (const noRepeats of options.skipUnique || !options.uniqueFirst ? [false] : [true, false]) {
+    norm.noRepeats = noRepeats;
+    let lastGain = 0, failures = 0;
+    const started = Date.now();
+    const phaseBudget = noRepeats ? Math.floor(budgetMs * 0.3) : budgetMs;
+    for (let attempt = 0; attempt < restarts; attempt++) {
+      const rng = mulberry32(baseSeed + attempt * 7919);
+      const got = search(players, nMatches, options.rules || [], norm, rng, noRepeats ? 6000 : 20000);
+      if (got) {
+        if (!best || got.softScore > best.softScore) { best = got; lastGain = attempt; }
+      } else failures++;
+      if (best && attempt - lastGain >= 120) break;
+      if (Date.now() - started > phaseBudget) break;
+      if (!best && failures >= (noRepeats ? 8 : 25)) break;
+    }
+    if (best) break;
   }
+  norm.noRepeats = false;
+  const uniqueFailed = options.uniqueFirst && !options.skipUnique && best && repeatedMatches({ matches: best.rounds.map(({ four, split }) => ({ teamA: [four[split[0][0]], four[split[0][1]]], teamB: [four[split[1][0]], four[split[1][1]]] })) }) > 0;
   if (!best) {
     throw new DrawError(
       options.diagnose === false
@@ -503,6 +525,7 @@ export function generateDraw(players, options = {}) {
   const result = {
     matches, counts, targets: best.targets, players,
     fundamental: { noSteamroll: true, strongCount, newCount },
+    uniqueFailed,
   };
   // Last line of defence: never hand over a draw that fails its own check.
   const problems = validateDraw(result, options.rules || []);
@@ -720,6 +743,24 @@ export function breakStats(draw) {
   return { perPlayer, longestRun, backToBack, earlyRunPenalty, backToBackTiming, firstBreakBy };
 }
 
+// Number of matches that repeat an earlier match exactly (same two teams).
+export function repeatedMatches(draw) {
+  const seen = new Set();
+  let n = 0;
+  for (const m of draw.matches) {
+    const k = [m.teamA.slice().sort().join('-'), m.teamB.slice().sort().join('-')].sort().join('v');
+    if (seen.has(k)) n++; else seen.add(k);
+  }
+  return n;
+}
+
+// One plain line when a draw cannot be all-unique for this lineup; '' otherwise.
+export function repeatNote(draw) {
+  const r = repeatedMatches(draw);
+  if (!r) return '';
+  return `${r} match${r === 1 ? '' : 'es'} repeat an earlier one. All ${draw.matches.length} unique was not possible with these players and rules; this is the fewest repeats the search found.`;
+}
+
 const drawSignature = (d) => d.matches.map((m) => [m.teamA.slice().sort().join('-'), m.teamB.slice().sort().join('-')].sort().join('v')).join('|');
 
 // Rank two candidate draws. The organiser's own pattern (Anne, 5 players):
@@ -730,6 +771,8 @@ const drawSignature = (d) => d.matches.map((m) => [m.teamA.slice().sort().join('
 // backToBackTiming is the same constant for every draw and never decides
 // anything; it earns its place for 6+ players, where overlaps make it vary.)
 function compareDraws(x, y) {
+  const rx = repeatedMatches(x.draw), ry = repeatedMatches(y.draw);
+  if (rx !== ry) return rx - ry; // unique matches come before any break tuning
   const a = x.stats, b = y.stats;
   return (
     a.backToBack - b.backToBack ||
@@ -764,7 +807,7 @@ export function generateOptions(players, options = {}) {
     attempts++;
     let d;
     try {
-      d = generateDraw(players, { ...options, seed, preferBreaks, restarts: options.restarts ?? 60, timeMs: options.timeMs ?? 500 });
+      d = generateDraw(players, { ...options, uniqueFirst: true, seed, preferBreaks, restarts: options.restarts ?? 60, timeMs: options.timeMs ?? 500 });
     } catch (e) {
       if (!(e instanceof DrawError)) throw e;
       if (out.length === 0 && attempts === 1) throw e; // a refusal is final, with its own plain reason
@@ -772,6 +815,9 @@ export function generateOptions(players, options = {}) {
       continue;
     }
     if (validateDraw(d, rules).length) continue;
+    // A lineup that cannot have all-unique matches: stop paying for the
+    // unique-only search on every further attempt.
+    if (d.uniqueFailed) options = { ...options, skipUnique: true };
     const sig = drawSignature(d);
     if (seen.has(sig)) continue;
     seen.add(sig);

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createClient, type Session } from '@supabase/supabase-js';
 import App from '../App';
 import { Flame, Swords, TrendingUp } from 'lucide-react';
+import { messageOf, withTimeout } from './boot-timeout';
 
 const STORAGE_KEY = 'playforge.v1';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.trim() || '';
@@ -13,6 +14,16 @@ const supabase = SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY
   : null;
 
 type SyncState = 'loading' | 'ready' | 'syncing' | 'error';
+
+// Signed-in boot must never wait forever. Restoring the session and reading the
+// cloud save are both network calls, and on a phone either one can stall (a
+// backgrounded tab, a suspended connection, a refresh token that never answers).
+// Before this bound existed the boot card sat on screen with no error and no way
+// out. Every boot step now has a deadline, and a failure shows a retry screen.
+const SESSION_TIMEOUT_MS = 8000;
+const PROFILE_TIMEOUT_MS = 15000;
+const SESSION_TIMEOUT_MESSAGE = 'PLAYFORGE could not restore your session in time. Check your connection and try again.';
+const PROFILE_TIMEOUT_MESSAGE = 'Loading your saved profile took too long. Check your connection and try again.';
 
 function pfStars(count: number, seed: number): string {
   let s = seed;
@@ -119,6 +130,7 @@ function AuthShell() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [syncState, setSyncState] = useState<SyncState>('loading');
+  const [bootFailed, setBootFailed] = useState(false);
   const [legacyData, setLegacyData] = useState<string | null>(null);
   const [hydratedUser, setHydratedUser] = useState<string | null>(null);
   const hydrationId = useRef(0);
@@ -132,6 +144,7 @@ function AuthShell() {
     setSession(nextSession);
     setHydratedUser(null);
     setLegacyData(null);
+    setBootFailed(false);
     if (!userId || !supabase) {
       localStorage.removeItem(STORAGE_KEY);
       setSyncState('ready');
@@ -142,11 +155,11 @@ function AuthShell() {
     setSyncState('loading');
     setBooting(true);
     try {
-      const { data, error: readError } = await supabase
-        .from('player_data')
-        .select('data')
-        .eq('user_id', userId)
-        .maybeSingle();
+      const { data, error: readError } = await withTimeout(
+        supabase.from('player_data').select('data').eq('user_id', userId).maybeSingle(),
+        PROFILE_TIMEOUT_MS,
+        PROFILE_TIMEOUT_MESSAGE,
+      );
       if (run !== hydrationId.current) return;
       if (readError) throw readError;
 
@@ -165,8 +178,9 @@ function AuthShell() {
       }
     } catch (e) {
       if (run !== hydrationId.current) return;
-      setError(e instanceof Error ? e.message : 'Could not load your cloud save.');
+      setError(messageOf(e, 'Could not load your cloud save.'));
       setSyncState('error');
+      setBootFailed(true);
     } finally {
       if (run === hydrationId.current) setBooting(false);
     }
@@ -179,11 +193,20 @@ function AuthShell() {
       if (event === 'PASSWORD_RECOVERY') setRecoveryMode(true);
       if (alive) window.setTimeout(() => { if (alive) void hydrate(nextSession); }, 0);
     });
-    void supabase.auth.getSession().then(({ data, error: sessionError }) => {
-      if (!alive) return;
-      if (sessionError) setError(sessionError.message);
-      void hydrate(data.session);
-    });
+    void withTimeout(supabase.auth.getSession(), SESSION_TIMEOUT_MS, SESSION_TIMEOUT_MESSAGE)
+      .then(({ data, error: sessionError }) => {
+        if (!alive) return;
+        if (sessionError) setError(sessionError.message);
+        void hydrate(data.session);
+      })
+      .catch((e) => {
+        // A rejected or stalled session restore used to leave the boot card up forever.
+        if (!alive) return;
+        setError(messageOf(e, SESSION_TIMEOUT_MESSAGE));
+        setSyncState('error');
+        setBootFailed(true);
+        setBooting(false);
+      });
     return () => {
       alive = false;
       listener.subscription.unsubscribe();
@@ -320,9 +343,49 @@ function AuthShell() {
     await supabase.auth.signOut();
   };
 
+  const retryBoot = useCallback(async () => {
+    if (!supabase) return;
+    setBusy(true);
+    setError('');
+    setBootFailed(false);
+    setSyncState('loading');
+    setBooting(true);
+    try {
+      const { data, error: sessionError } = await withTimeout(
+        supabase.auth.getSession(),
+        SESSION_TIMEOUT_MS,
+        SESSION_TIMEOUT_MESSAGE,
+      );
+      if (sessionError) setError(sessionError.message);
+      await hydrate(data.session);
+    } catch (e) {
+      setError(messageOf(e, SESSION_TIMEOUT_MESSAGE));
+      setSyncState('error');
+      setBootFailed(true);
+      setBooting(false);
+    } finally {
+      setBusy(false);
+    }
+  }, [hydrate]);
+
+  const reloadApp = () => { window.location.reload(); };
+
+  // Escape hatch for a session that cannot be refreshed: drop only the stored
+  // Supabase auth token (the cloud save lives in the account, not here) and reload.
+  const signOutOfDevice = () => {
+    try {
+      Object.keys(window.localStorage)
+        .filter((key) => key.startsWith('sb-') && key.includes('-auth-token'))
+        .forEach((key) => window.localStorage.removeItem(key));
+    } catch { /* storage blocked: reloading still starts a fresh boot */ }
+    window.location.reload();
+  };
+
   if (!supabase) return <div style={screen}><div style={panel}><Brand/><h1>Cloud accounts need setup</h1><p>Add the two public Supabase project values to your Vercel environment before enabling player accounts.</p><code>VITE_SUPABASE_URL</code><code>VITE_SUPABASE_PUBLISHABLE_KEY</code><p>Then apply <strong>supabase/migrations/001_player_data.sql</strong> in the Supabase SQL Editor and redeploy. No service-role key belongs in the browser.</p></div></div>;
 
   if (booting) return <div style={screen}><div style={panel}><Brand/><p>Loading your secure player profile…</p></div></div>;
+
+  if (bootFailed) return <div style={screen}><div style={{ ...panel, marginBottom: 48 }}><Brand/><div style={eyebrow}>CONNECTION PROBLEM</div><h1>We could not load your profile.</h1><p>{error || 'PLAYFORGE could not reach your cloud save.'}</p><p>Your quests and XP stay saved in your account. Try again, or reload the app.</p><button type="button" style={primary} disabled={busy} onClick={() => void retryBoot()}>{busy ? 'Trying again…' : 'Try again'}</button><button type="button" style={secondary} disabled={busy} onClick={reloadApp}>Reload the app</button><button type="button" style={linkButton} disabled={busy} onClick={signOutOfDevice}>Sign out of this device</button></div></div>;
 
   if (recoveryMode && session) return <div style={screen}><div style={panel}><Brand/><div style={eyebrow}>ACCOUNT RECOVERY</div><h1>Set a new password.</h1><p>Choose a new password for your PLAYFORGE player account.</p><form onSubmit={saveNewPassword} style={{display:'grid',gap:12}}><label style={label}>NEW PASSWORD<input style={field} type="password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="At least 8 characters"/></label><button style={primary} disabled={busy}>{busy?'Saving…':'Update password'}</button></form>{error&&<p style={danger}>{error}</p>}{message&&<p style={success}>{message}</p>}</div></div>;
 
